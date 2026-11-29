@@ -334,6 +334,33 @@ func (d *Domain) Move(id, dir string, now time.Time) Result {
 	return d.afterAction(p, d.content.Combat.MoveTicks, now, MoveCooldown, []Event{d.playerEvent(p)})
 }
 
+// FaceCooldown is how soon a player may act again after turning in place:
+// short, so a tap to turn then a step feels immediate.
+const FaceCooldown = 60 * time.Millisecond
+
+// Face turns the player toward dir without leaving the tile. It costs no
+// tick, even au pas, like turning against a wall. Turning gets a sleeping
+// player out of bed.
+func (d *Domain) Face(id, dir string, now time.Time) Result {
+	p := d.players[id]
+	if p == nil || !p.Online {
+		return Result{Reason: ReasonNotInDomain}
+	}
+	if !protocol.ValidDir(dir) {
+		return Result{Reason: ReasonBadDir}
+	}
+	if now.Before(p.readyAt) {
+		return Result{Reason: ReasonTooFast}
+	}
+	if p.Facing == dir && !p.Sleeping {
+		return Result{OK: true}
+	}
+	p.Sleeping = false
+	p.Facing = dir
+	p.readyAt = now.Add(FaceCooldown)
+	return Result{OK: true, Events: []Event{d.playerEvent(p)}}
+}
+
 // Use acts on the tile in front of the player with item (see protocol.Use).
 func (d *Domain) Use(id, item string, now time.Time) Result {
 	p := d.players[id]

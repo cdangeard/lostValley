@@ -50,10 +50,12 @@ type Hello struct {
 
 // Move asks to step one tile in Dir. Stepping into an obstacle only turns
 // the player to face it. Moving also gets a sleeping player out of bed.
+// With Face set, the player only turns to Dir, in place: free, even au pas.
 type Move struct {
-	T   string `json:"t"`
-	Seq int    `json:"seq"`
-	Dir string `json:"dir"`
+	T    string `json:"t"`
+	Seq  int    `json:"seq"`
+	Dir  string `json:"dir"`
+	Face bool   `json:"face,omitempty"`
 }
 
 // Use acts on the tile the player faces with Item: a tool the player carries

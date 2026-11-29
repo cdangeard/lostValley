@@ -4,9 +4,12 @@ import type { Dir } from './net/protocol';
 export const STEP_MS = 160;
 /** How long a tool swing takes. The server allows one every 250 ms. */
 export const USE_MS = 300;
+/** How long turning in place takes. The server allows one every 60 ms. */
+export const FACE_MS = 80;
 
 export type Action =
   | { kind: 'move'; dir: Dir }
+  | { kind: 'face'; dir: Dir }
   | { kind: 'use'; item: string }
   | { kind: 'wait' }
   | { kind: 'build'; building: string; x: number; y: number }
@@ -27,7 +30,7 @@ export class ActionPacer {
     if (!wanted || this.pendingSeq !== null || now < this.busyUntil) return null;
     this.seq += 1;
     this.pendingSeq = this.seq;
-    this.busyUntil = now + (wanted.kind === 'move' ? STEP_MS : USE_MS);
+    this.busyUntil = now + (wanted.kind === 'move' ? STEP_MS : wanted.kind === 'face' ? FACE_MS : USE_MS);
     return { seq: this.seq, action: wanted };
   }
 

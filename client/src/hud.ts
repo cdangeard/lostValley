@@ -1,4 +1,6 @@
 import { formatTime } from './clock';
+import { iconHtml, iconUrl } from './icons';
+import type { Tone } from './target';
 import { buildHotbar, buildState, costLabel, itemLabel, type Content, type HotbarSlot } from './content';
 import type { ConnectionState } from './net/Connection';
 import type { ClockView, ProgressView, StatsView, TurnView } from './net/protocol';
@@ -24,6 +26,9 @@ export class Hud {
   private readonly buildMenu = document.getElementById('build')!;
   private readonly chestPanel = document.getElementById('chest')!;
   private readonly level = document.getElementById('level')!;
+  private readonly hint = document.getElementById('hint')!;
+  private readonly keysPanel = document.getElementById('keys')!;
+  private hintKey = '';
   private built = new Set<string>();
   private buildChoice = '';
   private chestItems: Record<string, number> = {};
@@ -55,27 +60,43 @@ export class Hud {
 
   setConnection(state: ConnectionState, players = 0): void {
     this.status.classList.toggle('online', state === 'online');
-    this.status.textContent =
+    const text =
       state === 'online'
-        ? `En ligne · ${players} ${players > 1 ? 'personnes' : 'personne'} dans la vallée`
+        ? `${players} ${players > 1 ? 'âmes' : 'âme'} dans la vallée`
         : state === 'connecting'
           ? 'Connexion…'
           : 'Hors ligne, nouvelle tentative…';
+    if (this.status.textContent !== text) this.status.textContent = text;
+    this.status.title = state === 'online' ? 'En ligne' : text;
   }
 
   setClock(view: ClockView, minute: number): void {
-    const weather = view.weather === 'pluie' ? 'Pluie' : 'Soleil';
-    const text = `${view.season}, jour ${view.seasonDay} · ${formatTime(minute)} · ${weather}`;
-    if (this.clock.textContent !== text) this.clock.textContent = text;
+    const hour = Math.floor(minute / 60) % 24;
+    const night = hour >= 20 || hour < 6;
+    const sky = view.weather === 'pluie' ? 'pluie' : night ? 'lune' : 'soleil';
+    const label = view.weather === 'pluie' ? 'Pluie' : night ? 'Nuit claire' : 'Soleil';
+    const key = `${view.season}|${view.seasonDay}|${formatTime(minute)}|${sky}`;
+    if (this.clock.dataset.key === key) return;
+    this.clock.dataset.key = key;
+    this.clock.innerHTML =
+      `<img class="sky" alt="${label}" title="${label}" src="${iconUrl(sky)}">` +
+      `<span class="time">${formatTime(minute)}</span>` +
+      `<span class="date">${view.season} · jour ${view.seasonDay}</span>`;
   }
 
   setStats(s: StatsView): void {
     const pct = Math.round((100 * s.energy) / Math.max(1, s.maxEnergy));
     const hp = Math.round((100 * s.hp) / Math.max(1, s.maxHp));
+    // One heart per point of life while it fits; a gauge beyond that.
+    const hearts =
+      s.maxHp <= 14
+        ? Array.from({ length: s.maxHp }, (_, i) => `<img alt="" src="${iconUrl(i < s.hp ? 'coeur' : 'coeur-vide')}">`).join('')
+        : `<span class="bar hp"><span style="width:${hp}%"></span></span>`;
     this.energy.innerHTML =
-      `<span class="label">Vie ${s.hp}/${s.maxHp}</span><span class="bar hp"><span style="width:${hp}%"></span></span>` +
-      `<span class="label">Énergie</span><span class="bar"><span style="width:${pct}%"></span></span>` +
-      `<span class="label">Arrosoir ${s.water}/${s.waterMax}</span>`;
+      `<div class="hearts" title="Vie ${s.hp}/${s.maxHp}">${hearts}</div>` +
+      `<div class="row" title="Énergie ${s.energy}/${s.maxEnergy}"><span class="label">Énergie</span>` +
+      `<span class="bar"><span style="width:${pct}%"></span></span></div>` +
+      `<div class="row water" title="Arrosoir"><img alt="" src="${iconUrl('goutte')}"><span class="num">${s.water}/${s.waterMax}</span></div>`;
     this.energy.classList.toggle('low', pct <= 15);
     this.energy.classList.toggle('hurt', hp <= 30);
   }
@@ -83,9 +104,9 @@ export class Hud {
   /** Level, experience and talent points waiting to be spent. */
   setProgress(p: ProgressView): void {
     const pct = Math.round(100 * levelProgress(p.xp, p.levelXp, p.nextXp));
-    const pts = p.points > 0 ? `<span class="points">${p.points} point${p.points > 1 ? 's' : ''} · T</span>` : '<span class="key">T : talents</span>';
+    const pts = p.points > 0 ? `<span class="points">+${p.points} · <kbd>T</kbd></span>` : '';
     this.level.innerHTML =
-      `<span class="label">Niveau ${p.level}</span><span class="bar xp"><span style="width:${pct}%"></span></span>${pts}`;
+      `<span class="badge" title="Niveau ${p.level}">${p.level}</span><span class="bar xp" title="${p.xp - p.levelXp}/${p.nextXp - p.levelXp} XP"><span style="width:${pct}%"></span></span>${pts}`;
     this.level.classList.toggle('ready', p.points > 0);
   }
 
@@ -185,7 +206,7 @@ export class Hud {
         b.type = 'button';
         b.dataset.op = op;
         b.dataset.item = k;
-        b.innerHTML = `${itemLabel(k, this.content)} <span class="count">${items[k]}</span>`;
+        b.innerHTML = `${iconHtml(k, 20)}<span class="name">${itemLabel(k, this.content)}</span> <span class="count">${items[k]}</span>`;
         col.append(b);
       }
       return col;
@@ -215,11 +236,14 @@ export class Hud {
       ...keys.map((k) => {
         const el = document.createElement('div');
         el.className = 'item';
+        el.title = itemLabel(k, this.content);
+        const icon = iconHtml(k, 24);
+        el.innerHTML = icon || `<span class="name">${itemLabel(k, this.content)}</span>`;
         const count = document.createElement('span');
         count.className = 'count';
         count.textContent = String(items[k]);
-        if ((before[k] ?? 0) < items[k]) count.classList.add('bump');
-        el.append(itemLabel(k, this.content), count);
+        if ((before[k] ?? 0) < items[k]) el.classList.add('bump');
+        el.append(count);
         return el;
       }),
     );
@@ -238,6 +262,22 @@ export class Hud {
     this.renderHotbar();
   }
 
+  /** What E will do on the faced tile, shown above the hotbar. */
+  setHint(verb: string, tone: Tone): void {
+    const slot = this.slots.find((s) => s.item === this.selectedItem);
+    const key = `${verb}|${tone}|${slot?.label ?? ''}`;
+    if (key === this.hintKey) return;
+    this.hintKey = key;
+    this.hint.className = `tone-${tone}`;
+    this.hint.innerHTML =
+      `<span class="held">${slot ? slot.label : 'Mains nues'}</span>` +
+      (verb ? `<span class="act"><kbd>E</kbd> ${verb}</span>` : '');
+  }
+
+  toggleKeys(show = !this.keysPanel.classList.contains('show')): void {
+    this.keysPanel.classList.toggle('show', show);
+  }
+
   say(text: string, ms = 2600): void {
     this.toast.textContent = text;
     this.toast.classList.add('show');
@@ -254,10 +294,13 @@ export class Hud {
         el.className = `slot ${s.kind}`;
         el.dataset.slot = String(i);
         if (s.item === this.selectedItem) el.classList.add('selected');
+        el.title = s.label;
         const key = document.createElement('span');
         key.className = 'key';
         key.textContent = i < 9 ? String(i + 1) : '';
-        el.append(key, s.label);
+        const icon = iconHtml(s.item, 32);
+        el.innerHTML = icon || `<span class="name">${s.label}</span>`;
+        el.prepend(key);
         if (s.count !== undefined) {
           const c = document.createElement('span');
           c.className = 'count';
