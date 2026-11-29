@@ -207,6 +207,7 @@ export class ValleyScene extends Phaser.Scene {
   private localFacing: Dir | null = null; // where the player looks before the server confirms
   private pending: { x: number; y: number } | null = null; // the step shown before the server confirms
   private hint: Hint = { verb: '', tone: 'none' };
+  private hurt = false; // below full health: food in hand gets eaten
   private night!: Phaser.GameObjects.Rectangle;
   private rain!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'use' | 'wait', Phaser.Input.Keyboard.Key[]>;
@@ -325,6 +326,9 @@ export class ValleyScene extends Phaser.Scene {
       this.clickTile(Math.floor(ptr.worldX / TILE), Math.floor(ptr.worldY / TILE));
     });
     this.game.canvas.addEventListener('mouseleave', () => (this.hover = null));
+    // Keys released while the window was away never send their 'up': forget them.
+    this.game.events.on(Phaser.Core.Events.BLUR, () => this.dirs.clear());
+    this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.dirs.clear());
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
       if (!this.talents.open) this.cycle(dy > 0 ? 1 : -1);
     });
@@ -412,6 +416,9 @@ export class ValleyScene extends Phaser.Scene {
       if (!sent) this.pacer.reset();
       else {
         this.lastSent = a.kind;
+        // A key took over from a click, or the click's action went out: the route is done.
+        if (!fromRoute && (a.kind === 'move' || a.kind === 'face')) this.route = null;
+        if (fromRoute && a.kind !== 'move' && a.kind !== 'face') this.route = null;
         if (a.kind === 'use' || a.kind === 'build' || a.kind === 'dismantle') this.useAt = -Infinity;
       }
     }
@@ -446,7 +453,7 @@ export class ValleyScene extends Phaser.Scene {
     if (intent) {
       // E held while walking: act on the tile ahead, step, act again… one tile at a time.
       const working = useHeld && !this.building && !this.hud.chestOpen;
-      if (working && this.lastSent !== 'use') return { kind: 'use', item: this.selected };
+      if (working && this.lastSent !== 'use' && intent.dir === this.facing()) return { kind: 'use', item: this.selected };
       return intent;
     }
     if (this.route) {
@@ -459,9 +466,15 @@ export class ValleyScene extends Phaser.Scene {
         this.fromRoute = true;
         return { kind: 'face', dir: this.route.face };
       }
-      const act = this.route.act;
-      this.route = null;
-      if (act) return this.useAction();
+      if (!this.route.act) {
+        this.route = null;
+      } else {
+        // Kept until the action really goes out (the pacer may still be busy).
+        const action = this.useAction();
+        if (!action) this.route = null;
+        else this.fromRoute = true;
+        return action;
+      }
     }
     if (down(this.keys.wait) && this.turn.engaged) return { kind: 'wait' };
     if (useHeld || useTapped) return this.useAction();
@@ -548,17 +561,17 @@ export class ValleyScene extends Phaser.Scene {
   /** A click on the map: act on a neighbouring tile, or walk to a farther one. */
   private clickTile(x: number, y: number): void {
     const me = this.players.get(this.me);
-    if (!me || this.talents.open || this.village.talking || this.building) return;
+    if (!me || this.talents.open || this.village.talking || this.building || this.dirs.holding) return;
     this.hud.showChest(false);
-    const dx = Math.abs(x - me.view.x);
-    const dy = Math.abs(y - me.view.y);
-    if (dx + dy === 0) return;
-    const dir = dirTo(me.view.x, me.view.y, x, y);
+    // From where the player is shown, which may be a step ahead of the server.
+    const from = this.pending ?? me.view;
+    if (from.x === x && from.y === y) return;
+    const dir = dirTo(from.x, from.y, x, y);
     if (dir) {
       this.route = { steps: [], face: dir, act: true, goal: [x, y] };
       return;
     }
-    const path = findPath(me.view.x, me.view.y, x, y, (tx, ty) => this.walkable(tx, ty), 4000);
+    const path = findPath(from.x, from.y, x, y, (tx, ty) => this.walkable(tx, ty), 4000);
     if (!path) {
       this.hud.say('Pas de chemin par là.', 1400);
       this.route = null;
@@ -590,6 +603,7 @@ export class ValleyScene extends Phaser.Scene {
     const props = this.groundLayer.getTileAt(x, y)?.properties as Record<string, unknown> | undefined;
     info.water = !!props?.eau;
     info.cultivable = !!props?.cultivable;
+    info.hurt = this.hurt;
     return info;
   }
 
@@ -778,6 +792,7 @@ export class ValleyScene extends Phaser.Scene {
         (msg.villagers ?? []).forEach((v) => this.upsertVillager(v));
         this.village.setBonds(msg.bonds ?? []);
         this.hud.setStats(msg.stats);
+        this.hurt = msg.stats.hp < msg.stats.maxHp;
         msg.creatures.forEach((c) => this.upsertCreature(c));
         msg.buildings.forEach((b) => this.upsertBuilding(b));
         this.claim = msg.claim;
@@ -814,6 +829,7 @@ export class ValleyScene extends Phaser.Scene {
         break;
       case 'stats':
         this.hud.setStats(msg.stats);
+        this.hurt = msg.stats.hp < msg.stats.maxHp;
         break;
       case 'notice':
         if (msg.code === 'workshop') {
@@ -1193,6 +1209,9 @@ export class ValleyScene extends Phaser.Scene {
       // The step the screen already shows: nothing to redo.
       this.pending = null;
       p.view = view;
+    } else if (view.id === this.me && this.pending && view.x === p.view.x && view.y === p.view.y) {
+      // News from before the step (a hit, a turn): keep the step on screen.
+      p.view = view;
     } else {
       const dist = Math.abs(view.x - p.view.x) + Math.abs(view.y - p.view.y);
       this.tweens.killTweensOf([p.sprite, p.label]);
@@ -1207,7 +1226,10 @@ export class ValleyScene extends Phaser.Scene {
       }
       p.view = view;
     }
-    if (view.id === this.me) this.localFacing = null;
+    if (view.id === this.me) {
+      this.localFacing = null;
+      p.label.setVisible(!!view.sleeping); // one's own name only says one is asleep
+    }
     p.label.setText(view.sleeping ? `${view.name} · zZ` : view.name);
     p.sprite.setFrame(PLAYER_FRAMES[view.facing]).setDepth(y + 0.5).setAlpha(view.sleeping ? 0.75 : 1);
   }

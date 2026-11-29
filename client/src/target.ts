@@ -12,6 +12,7 @@ export interface TileInfo {
   chest?: boolean;
   water?: boolean;
   cultivable?: boolean;
+  hurt?: boolean; // the player is below full health
 }
 
 /** How the target tile is drawn: the colour family of the highlight and hint. */
@@ -57,6 +58,8 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
     if (def?.apprivoisement?.regime?.[item]) return { verb: 'Nourrir', tone: 'friend' };
     return { verb: '', tone: 'friend' };
   }
+  // Food does some good when hurt: it is eaten whatever the player faces.
+  if (isFood && t.hurt) return { verb: 'Manger', tone: 'idle' };
   if (t.bed) return { verb: 'Dormir', tone: 'home' };
   if (t.chest) return { verb: 'Ouvrir le coffre', tone: 'home' };
   if (t.building) {

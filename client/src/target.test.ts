@@ -27,4 +27,9 @@ describe('target hint', () => {
     expect(hint({ villager: 'Bram' }, 'navet', tools, content).verb).toBe('Offrir à Bram');
     expect(hint({ bed: true }, 'houe', tools, content).verb).toBe('Dormir');
   });
+
+  it('eats food before anything at home when hurt', () => {
+    expect(hint({ bed: true, hurt: true }, 'ration', tools, content).verb).toBe('Manger');
+    expect(hint({ bed: true }, 'ration', tools, content).verb).toBe('Dormir');
+  });
 });

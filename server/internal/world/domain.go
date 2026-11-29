@@ -355,9 +355,14 @@ func (d *Domain) Face(id, dir string, now time.Time) Result {
 	if p.Facing == dir && !p.Sleeping {
 		return Result{OK: true}
 	}
-	p.Sleeping = false
 	p.Facing = dir
 	p.readyAt = now.Add(FaceCooldown)
+	if p.Sleeping {
+		// Out of bed, as with a step: the player's turn starts now.
+		p.Sleeping = false
+		p.turnAt = d.ct
+		return Result{OK: true, Events: append([]Event{d.playerEvent(p)}, d.runCombat(now)...)}
+	}
 	return Result{OK: true, Events: []Event{d.playerEvent(p)}}
 }
 

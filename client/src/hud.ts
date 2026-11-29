@@ -206,7 +206,7 @@ export class Hud {
         b.type = 'button';
         b.dataset.op = op;
         b.dataset.item = k;
-        b.innerHTML = `${iconHtml(k, 20)}<span class="name">${itemLabel(k, this.content)}</span> <span class="count">${items[k]}</span>`;
+        b.innerHTML = `${iconHtml(k, 20)}<span class="name">${esc(itemLabel(k, this.content))}</span> <span class="count">${items[k]}</span>`;
         col.append(b);
       }
       return col;
@@ -238,7 +238,7 @@ export class Hud {
         el.className = 'item';
         el.title = itemLabel(k, this.content);
         const icon = iconHtml(k, 24);
-        el.innerHTML = icon || `<span class="name">${itemLabel(k, this.content)}</span>`;
+        el.innerHTML = icon || `<span class="name">${esc(itemLabel(k, this.content))}</span>`;
         const count = document.createElement('span');
         count.className = 'count';
         count.textContent = String(items[k]);
@@ -270,8 +270,8 @@ export class Hud {
     this.hintKey = key;
     this.hint.className = `tone-${tone}`;
     this.hint.innerHTML =
-      `<span class="held">${slot ? slot.label : 'Mains nues'}</span>` +
-      (verb ? `<span class="act"><kbd>E</kbd> ${verb}</span>` : '');
+      `<span class="held">${esc(slot ? slot.label : 'Mains nues')}</span>` +
+      (verb ? `<span class="act"><kbd>E</kbd> ${esc(verb)}</span>` : '');
   }
 
   toggleKeys(show = !this.keysPanel.classList.contains('show')): void {
@@ -299,7 +299,7 @@ export class Hud {
         key.className = 'key';
         key.textContent = i < 9 ? String(i + 1) : '';
         const icon = iconHtml(s.item, 32);
-        el.innerHTML = icon || `<span class="name">${s.label}</span>`;
+        el.innerHTML = icon || `<span class="name">${esc(s.label)}</span>`;
         el.prepend(key);
         if (s.count !== undefined) {
           const c = document.createElement('span');
@@ -316,4 +316,8 @@ export class Hud {
 function rank(item: string): number {
   const i = ITEM_ORDER.indexOf(item);
   return i === -1 ? ITEM_ORDER.length : i;
+}
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
