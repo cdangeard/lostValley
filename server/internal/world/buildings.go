@@ -150,7 +150,24 @@ func (d *Domain) claimString() string {
 	return b.String()
 }
 
+// The first valley was 48 × 32; it now sits in the top-left corner of the
+// larger map, so a claim saved on it is copied row by row.
+const legacyW, legacyH = 48, 32
+
 func (d *Domain) restoreClaim(s string) {
+	if len(s) == legacyW*legacyH && len(d.claim) != len(s) && d.Map.Width >= legacyW && d.Map.Height >= legacyH {
+		var b strings.Builder
+		for y := 0; y < d.Map.Height; y++ {
+			for x := 0; x < d.Map.Width; x++ {
+				if x < legacyW && y < legacyH && s[y*legacyW+x] == '1' {
+					b.WriteByte('1')
+				} else {
+					b.WriteByte('0')
+				}
+			}
+		}
+		s = b.String()
+	}
 	if len(s) != len(d.claim) {
 		return // the map changed size: keep the starting domain
 	}

@@ -303,7 +303,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatal("clock not restored")
 	}
 	tree := d2.resAt[Point{2, 0}]
-	if tree.Hits != ResourceKinds["arbre"].Hits-1 {
+	if tree.Hits != testContent(t).Nature["arbre"].Hits-1 {
 		t.Fatalf("tree: %+v", tree)
 	}
 	q := d2.Player("ana")

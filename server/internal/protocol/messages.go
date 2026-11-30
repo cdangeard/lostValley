@@ -10,7 +10,7 @@ import (
 )
 
 // Version is bumped whenever a message changes shape.
-const Version = 6
+const Version = 7
 
 // Directions a player can face or step in.
 const (
@@ -224,6 +224,7 @@ type ResourceView struct {
 	X        int    `json:"x"`
 	Y        int    `json:"y"`
 	Hits     int    `json:"hits"`              // strikes left before it is depleted
+	Stage    int    `json:"stage"`             // growth: 0 = seedling … grown (see contenu.json nature)
 	Depleted bool   `json:"depleted"`          // a stump, rubble or cut grass, waiting to regrow
 	Removed  bool   `json:"removed,omitempty"` // uprooted for good: forget it
 }
@@ -513,6 +514,7 @@ const (
 	NoticeCrafted  = "crafted"          // Arg: the item
 	NoticeScared   = "scared"           // Arg: the species; you hit it and it no longer trusts you
 	NoticeCooking  = "cooking"          // facing the pot: open the recipe book
+	NoticeLore     = "lore"             // Arg: what is carved on the stele the player faces
 	NoticeCooked   = "cooked"           // Arg: the dish
 	NoticeAte      = "ate"              // Arg: the dish; its bonus lasts until morning
 )

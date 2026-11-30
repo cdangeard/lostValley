@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -60,12 +61,14 @@ type Content struct {
 	Villagers map[string]VillagerDef `json:"villageois"`
 	Romance   RomanceRules           `json:"romance"`
 	Cooking   map[string]DishDef     `json:"cuisine"` // dish → recipe and what eating it does
+	Nature    map[string]*NatureDef  `json:"nature"`  // wild species: trees, rocks, plants
 
 	// ConstellationFile names the talent graph, next to the content file.
 	ConstellationFile string         `json:"constellation"`
 	Constellation     *Constellation `json:"-"`
 
-	seedToCrop map[string]string
+	seedToCrop  map[string]string
+	natureOrder []string // Nature keys, sorted: the morning walks them in a fixed order
 }
 
 // FaunaSpawn keeps Count wild creatures of a species around the valley.
@@ -209,6 +212,7 @@ type WaveRules struct {
 	PerCrops     int      `json:"parCultures"` // one more creature per this many crops
 	PerDays      int      `json:"parJours"`    // one more creature per this many days
 	Max          int      `json:"max"`
+	Radius       int      `json:"rayon,omitempty"` // pests come from the forest edge this close to the house (0: anywhere)
 	EarlySpecies []string `json:"especesDebut"`
 	Species      []string `json:"especes"`
 	EarlyDays    int      `json:"joursAvantGrosses"` // before this day, only EarlySpecies come
@@ -292,6 +296,9 @@ func ParseContent(raw []byte) (*Content, error) {
 }
 
 func (c *Content) check() error {
+	if err := c.checkNature(); err != nil {
+		return err
+	}
 	t := c.Time
 	if t.OnlineDaySeconds <= 0 || t.OfflineDaySeconds <= 0 {
 		return fmt.Errorf("day lengths must be positive")
@@ -447,4 +454,19 @@ func (c *Content) CropForSeed(item string) string { return c.seedToCrop[item] }
 // onlineMinute is how much real time one game minute takes while someone plays.
 func (c *Content) onlineMinute() time.Duration {
 	return time.Duration(c.Time.OnlineDaySeconds / minutesPerDay * float64(time.Second))
+}
+
+func (c *Content) checkNature() error {
+	c.natureOrder = c.natureOrder[:0]
+	for id, n := range c.Nature {
+		if n == nil {
+			return fmt.Errorf("nature %q: empty", id)
+		}
+		if err := n.check(id, c); err != nil {
+			return err
+		}
+		c.natureOrder = append(c.natureOrder, id)
+	}
+	sort.Strings(c.natureOrder)
+	return nil
 }

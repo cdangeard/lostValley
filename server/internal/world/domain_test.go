@@ -11,7 +11,9 @@ import (
 
 // testMap builds a small Tiled map from ASCII art: '.' cultivable grass,
 // '~' water (blocking, refills the can), '#' wall, 'T' tree, 'R' rock,
-// 'h' tall grass, '@' spawn, 'B' bed, 'f' forest edge (walkable), 'C' chest.
+// 'h' tall grass, '@' spawn, 'B' bed, 'f' forest edge (walkable), 'C' chest,
+// ',' meadow where wild plants seed themselves (biome prairie), 'b' berry
+// bush, 'm' mushrooms, 'g' an oak seedling, 'y' a young oak, 'S' a stele.
 func testMap(t *testing.T, rows ...string) *Map {
 	t.Helper()
 	w, h := len(rows[0]), len(rows)
@@ -29,11 +31,23 @@ func testMap(t *testing.T, rows ...string) *Map {
 				gid = "3"
 			case 'f':
 				gid = "4"
+			case ',', 'm':
+				gid = "5"
 			}
 			data = append(data, gid)
-			kind := map[rune]string{'T': "arbre", 'R': "rocher", 'h': "herbes"}[c]
+			kind := map[rune]string{'T': "arbre", 'R': "rocher", 'h': "herbes", 'b': "buisson-baies", 'm': "champignon",
+				'g': "arbre", 'y': "arbre"}[c]
+			props := map[rune]string{'g': `,"properties":[{"name":"stade","type":"int","value":0}]`,
+				'y': `,"properties":[{"name":"stade","type":"int","value":2}]`}[c]
 			if kind != "" {
-				objects = append(objects, fmt.Sprintf(`{"id":%d,"type":%q,"x":%d,"y":%d}`, id, kind, x*16, y*16))
+				objects = append(objects, fmt.Sprintf(`{"id":%d,"type":%q,"x":%d,"y":%d%s}`, id, kind, x*16, y*16, props))
+				id++
+			}
+			if c == 'S' {
+				if spawn != "" {
+					spawn += ","
+				}
+				spawn += fmt.Sprintf(`{"id":%d,"name":"stele","x":%d,"y":%d,"properties":[{"name":"texte","type":"string","value":"Ici dort une racine."}]}`, id, x*16, y*16)
 				id++
 			}
 			if c == '@' || c == 'B' || c == 'C' {
@@ -57,7 +71,8 @@ func testMap(t *testing.T, rows ...string) *Map {
 	    {"id":0,"properties":[{"name":"cultivable","type":"bool","value":true}]},
 	    {"id":1,"properties":[{"name":"bloquant","type":"bool","value":true},{"name":"eau","type":"bool","value":true}]},
 	    {"id":2,"properties":[{"name":"bloquant","type":"bool","value":true}]},
-	    {"id":3,"properties":[{"name":"lisiere","type":"bool","value":true}]}]}]
+	    {"id":3,"properties":[{"name":"lisiere","type":"bool","value":true}]},
+	    {"id":4,"properties":[{"name":"cultivable","type":"bool","value":true},{"name":"biome","type":"string","value":"prairie"}]}]}]
 	}`, w, h, strings.Join(data, ","), strings.Join(objects, ","), spawn)
 	m, err := ParseMap([]byte(raw))
 	if err != nil {
@@ -207,13 +222,13 @@ func TestGatherTreeYieldsWoodAndLeavesAStump(t *testing.T) {
 	d.Move("ana", protocol.Right, t0) // blocked: turns to face the tree
 
 	now := t0
-	for i := 0; i < ResourceKinds["arbre"].Hits; i++ {
+	for i := 0; i < testContent(t).Nature["arbre"].Hits; i++ {
 		now = now.Add(time.Second)
 		if r := d.Use("ana", "hache", now); !r.OK {
 			t.Fatalf("hit %d: %+v", i, r)
 		}
 	}
-	if got := d.Player("ana").Bag["bois"]; got != ResourceKinds["arbre"].Amount {
+	if got := d.Player("ana").Bag["bois"]; got != testContent(t).Nature["arbre"].Amount {
 		t.Fatalf("bois = %d", got)
 	}
 	if r := d.Use("ana", "hache", now.Add(time.Second)); r.Reason != ReasonNothing {
@@ -226,7 +241,7 @@ func TestGatherTreeYieldsWoodAndLeavesAStump(t *testing.T) {
 	if r := d.Use("ana", "pioche", now.Add(2*time.Second)); !r.OK {
 		t.Fatalf("uproot: %+v", r)
 	}
-	if !d.Walkable(Point{1, 0}) || d.Player("ana").Bag["bois"] != ResourceKinds["arbre"].Amount+1 {
+	if !d.Walkable(Point{1, 0}) || d.Player("ana").Bag["bois"] != testContent(t).Nature["arbre"].Amount+1 {
 		t.Fatal("an uprooted stump should leave free ground and one more wood")
 	}
 	d.Tick(now.Add(time.Hour))
@@ -275,22 +290,35 @@ func TestInventoryEventGoesOnlyToGatherer(t *testing.T) {
 	}
 }
 
+// gameHours is the real time n game hours take, online or not.
+func gameHours(c *Content, n float64, online bool) time.Duration {
+	day := c.Time.OfflineDaySeconds
+	if online {
+		day = c.Time.OnlineDaySeconds
+	}
+	return time.Duration(n * day / 24 * float64(time.Second))
+}
+
 func TestRegrowth(t *testing.T) {
 	m := testMap(t, "@h.")
 	d := joined(t, m, "ana")
 	d.Move("ana", protocol.Right, t0)
 	d.Use("ana", "faux", t0.Add(time.Second))
 
-	// Cut grass can be walked on, and does not regrow under a player.
+	// Cut grass can be walked on. It comes back as a low tuft, even under a
+	// player, but does not grow tall under their feet.
 	if r := d.Move("ana", protocol.Right, t0.Add(2*time.Second)); !r.OK {
 		t.Fatalf("walk onto cut grass: %+v", r)
 	}
-	later := t0.Add(2 * time.Minute)
-	if ev := d.Tick(later); count[protocol.Resource](ev) != 0 {
-		t.Fatalf("regrew under the player: %+v", ev)
+	def := d.content.Nature["herbes"]
+	later := t0.Add(gameHours(d.content, def.Regrow+def.Stages[0]+0.5, true))
+	d.Tick(later)
+	if r := d.resAt[Point{1, 0}]; r.Depleted || r.Mature() {
+		t.Fatalf("under the player the grass should wait as a tuft: %+v", r)
 	}
 	d.Move("ana", protocol.Right, later)
-	if ev := d.Tick(later); count[protocol.Resource](ev) != 1 {
+	ev := d.Tick(later.Add(gameHours(d.content, 1, true)))
+	if count[protocol.Resource](ev) != 1 {
 		t.Fatalf("expected regrowth once the tile is free, got %+v", ev)
 	}
 	if d.Walkable(Point{1, 0}) {
@@ -303,13 +331,23 @@ func TestRegrowthHappensWhileOffline(t *testing.T) {
 	d := joined(t, m, "ana")
 	d.Move("ana", protocol.Right, t0)
 	now := t0
-	for i := 0; i < ResourceKinds["arbre"].Hits; i++ {
+	def := testContent(t).Nature["arbre"]
+	for i := 0; i < def.Hits; i++ {
 		now = now.Add(time.Second)
 		d.Use("ana", "hache", now)
 	}
 	d.Leave("ana", now)
-	if ev := d.Tick(now.Add(ResourceKinds["arbre"].Regrow + time.Second)); count[protocol.Resource](ev) != 1 {
-		t.Fatalf("tree should regrow with nobody online: %+v", ev)
+	total := def.Regrow
+	for _, h := range def.Stages[def.RegrowStage:] {
+		total += h
+	}
+	d.Tick(now.Add(gameHours(d.content, total-1, false)))
+	if tree := d.resAt[Point{1, 0}]; tree.Mature() {
+		t.Fatal("grown back too early")
+	}
+	d.Tick(now.Add(gameHours(d.content, total+1, false)))
+	if tree := d.resAt[Point{1, 0}]; !tree.Mature() || tree.Hits != def.Hits {
+		t.Fatalf("tree should grow back through its stages with nobody online: %+v", tree)
 	}
 }
 
@@ -362,6 +400,29 @@ func TestValleyMapLoads(t *testing.T) {
 	if !seen[m.WakeSpot()] {
 		t.Fatal("the bed cannot be reached from the spawn")
 	}
+	// The wider valley: every old stone can be read, and every biome has
+	// ground for its plants.
+	if m.Width != 96 || m.Height != 64 || len(m.Steles) < 4 {
+		t.Fatalf("map %d × %d with %d steles", m.Width, m.Height, len(m.Steles))
+	}
+	for at, text := range m.Steles {
+		near := false
+		for _, dir := range []string{protocol.Up, protocol.Down, protocol.Left, protocol.Right} {
+			near = near || seen[at.Step(dir)]
+		}
+		if !near || text == "" {
+			t.Errorf("stele at %v cannot be read (%q)", at, text)
+		}
+	}
+	for kind, def := range d.content.Nature {
+		ground := 0
+		for _, b := range def.Biomes {
+			ground += len(m.BiomeTiles(b))
+		}
+		if ground == 0 {
+			t.Errorf("no ground for %q to seed itself on", kind)
+		}
+	}
 	cultivable, water := 0, 0
 	for p := range seen {
 		if m.Cultivable(p) {
@@ -380,7 +441,7 @@ func TestValleyMapLoads(t *testing.T) {
 	for _, r := range m.Resources {
 		kinds[r.Kind]++
 	}
-	for k := range ResourceKinds {
+	for k := range d.content.Nature {
 		if kinds[k] == 0 {
 			t.Errorf("no %q on the valley map", k)
 		}

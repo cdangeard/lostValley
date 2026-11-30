@@ -34,6 +34,15 @@ const (
 	tBridge
 	tFloor // inside the house
 	tWall
+	// The wider valley: its own woods, hills, marsh and ruins.
+	tDeepForest
+	tHill
+	tCliff
+	tMarsh
+	tMoss
+	tRuinFloor
+	tRuinWall
+	tGrassBlue
 	terrainCount
 )
 
@@ -102,6 +111,30 @@ const (
 	fRipeFraise
 	fRipeCitrouille
 	fPot
+	// Wild nature: young stages, new species, standing stones.
+	fOakSeed
+	fOakSprout
+	fOakYoung
+	fFir
+	fFirStump
+	fFirSeed
+	fFirSprout
+	fFirYoung
+	fRockPebbles
+	fRockSmall
+	fGrassTuft
+	fReed
+	fReedCut
+	fReedSeed
+	fReedYoung
+	fBushSeed
+	fBushBare
+	fBushBerries
+	fMushSmall
+	fMush
+	fFlowerBud
+	fFlower
+	fStele
 	entityCount
 )
 
@@ -230,6 +263,7 @@ func drawTerrain(rng *rand.Rand) image.Image {
 	}
 	c.rect(tWall, 0, 0, tile, 2, hex("#8f3f2e")) // a strip of roof
 	c.speckle(tWall, r2, 8, hex("#7d5838"))
+	drawWildTerrain(c)
 	return c.img
 }
 
@@ -283,6 +317,7 @@ func drawEntities(rng *rand.Rand) image.Image {
 	drawTamable(c)
 	drawVillagers(c)
 	drawKitchenGarden(c)
+	drawNature(c)
 	return c.img
 }
 
@@ -712,16 +747,17 @@ type tiledProp struct {
 }
 
 type tiledObject struct {
-	ID       int     `json:"id"`
-	Name     string  `json:"name"`
-	Type     string  `json:"type"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
-	Width    float64 `json:"width"`
-	Height   float64 `json:"height"`
-	Rotation float64 `json:"rotation"`
-	Visible  bool    `json:"visible"`
-	Point    bool    `json:"point,omitempty"`
+	ID         int         `json:"id"`
+	Name       string      `json:"name"`
+	Type       string      `json:"type"`
+	X          float64     `json:"x"`
+	Y          float64     `json:"y"`
+	Width      float64     `json:"width"`
+	Height     float64     `json:"height"`
+	Rotation   float64     `json:"rotation"`
+	Visible    bool        `json:"visible"`
+	Point      bool        `json:"point,omitempty"`
+	Properties []tiledProp `json:"properties,omitempty"`
 }
 
 type tiledLayer struct {
@@ -776,6 +812,8 @@ type tiledMap struct {
 	Tilesets     []tiledTileset `json:"tilesets"`
 }
 
+// The first valley, 48 × 32, stays in the top-left corner of the wider one
+// (see world.go) so that saved farms keep their place.
 const (
 	mapW = 48
 	mapH = 32
@@ -789,6 +827,12 @@ const (
 )
 
 func buildMap(rng *rand.Rand) tiledMap {
+	return widen(firstValley(rng))
+}
+
+// firstValley builds the valley of the first phases. Its random draws must
+// stay the same so that the farm and its resources keep their IDs.
+func firstValley(rng *rand.Rand) tiledMap {
 	ground := make([]int, mapW*mapH)
 	set := func(x, y, t int) {
 		if x >= 0 && y >= 0 && x < mapW && y < mapH {

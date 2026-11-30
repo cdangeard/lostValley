@@ -115,13 +115,15 @@ type Result struct {
 
 // Domain is one valley instance and everything in it.
 type Domain struct {
-	Map       *Map
-	content   *Content
-	rng       *rand.Rand
-	players   map[string]*Player
-	resources []*ResourceNode
-	resAt     map[Point]*ResourceNode
-	plots     map[Point]*Plot
+	Map          *Map
+	content      *Content
+	rng          *rand.Rand
+	players      map[string]*Player
+	resources    []*ResourceNode
+	resAt        map[Point]*ResourceNode
+	nextWildID   int // next ID for a node the valley grows by itself
+	natureMinute int // last game minute nature was checked
+	plots        map[Point]*Plot
 
 	claim          []bool // tiles that belong to the domain: building is allowed there
 	buildings      map[int]*Building
@@ -158,13 +160,20 @@ func NewDomain(m *Map, c *Content, seed int64) *Domain {
 		minutes: float64(c.Time.WakeHour * 60), weather: protocol.WeatherSun,
 	}
 	d.initClaim()
+	d.nextWildID = FirstWildID
 	for i, s := range m.Resources {
-		if _, taken := d.resAt[s.At]; taken {
-			continue // two objects on one tile: keep the first
+		if _, taken := d.resAt[s.At]; taken || c.Nature[s.Kind] == nil {
+			continue // two objects on one tile: keep the first; unknown kinds are left out
 		}
-		r := &ResourceNode{ID: i + 1, Kind: s.Kind, At: s.At, Hits: ResourceKinds[s.Kind].Hits}
-		d.resources = append(d.resources, r)
-		d.resAt[s.At] = r
+		id := s.ID
+		if id <= 0 {
+			id = i + 1
+		}
+		stage := c.Nature[s.Kind].Mature()
+		if s.Stage >= 0 && s.Stage < stage {
+			stage = s.Stage
+		}
+		d.addNode(d.newNode(id, s.Kind, s.At, stage))
 	}
 	d.clockStep = d.halfHour()
 	return d
@@ -438,6 +447,14 @@ func (d *Domain) use(p *Player, item string, now time.Time) Result {
 	if plot := d.plots[front]; plot != nil && d.ripe(plot) {
 		return Result{OK: true, Events: d.harvest(p, plot)}
 	}
+	// Berries, mushrooms and flowers are picked by hand, whatever is held.
+	if r := d.resAt[front]; r != nil && r.Mature() && r.def.Picked() && !r.canClear(item) {
+		return Result{OK: true, Events: d.pick(p, r)}
+	}
+	// An old standing stone tells a little of the valley's past.
+	if text, ok := d.Map.Steles[front]; ok {
+		return Result{OK: true, Events: []Event{{To: p.ID, Msg: protocol.Notice{T: protocol.TypeNotice, Code: protocol.NoticeLore, Arg: text}}}}
+	}
 
 	switch {
 	case item == "":
@@ -484,17 +501,31 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 
 	r := d.resAt[front]
 	plot := d.plots[front]
-	if r != nil && r.Depleted && r.Kind == "arbre" && tool == "pioche" {
+	if r != nil && r.Depleted && r.def.Stump && tool == "pioche" {
 		// Digging out a stump with the pickaxe clears the land for good.
 		if p.Energy < cost {
 			return Result{Reason: ReasonExhausted}
 		}
 		return Result{OK: true, Events: append(spend(), d.uproot(p, r)...)}
 	}
-	if r != nil && !r.Depleted {
-		if r.def().Tool != tool {
+	if r != nil && r.canClear(tool) {
+		// A seedling, a young tree or a bare bush comes out whole.
+		if p.Energy < cost {
+			return Result{Reason: ReasonExhausted}
+		}
+		return Result{OK: true, Events: append(spend(), d.clearNode(p, r, tool)...)}
+	}
+	if r != nil && !r.Depleted && r.blocks() {
+		if !r.Mature() || r.def.Tool != tool {
 			return Result{Reason: ReasonWrongTool}
 		}
+		if p.Energy < cost {
+			return Result{Reason: ReasonExhausted}
+		}
+		return Result{OK: true, Events: append(spend(), d.strike(p, r, now)...)}
+	}
+	if r != nil && r.Mature() && r.def.Tool == tool {
+		// Something low that can be walked over, like mushrooms cut with the scythe.
 		if p.Energy < cost {
 			return Result{Reason: ReasonExhausted}
 		}
@@ -616,11 +647,17 @@ func (d *Domain) strike(p *Player, r *ResourceNode, now time.Time) []Event {
 	r.Hits--
 	var events []Event
 	if r.Hits <= 0 {
-		def := r.def()
+		def := r.def
 		r.Hits = 0
-		r.Depleted = true
-		r.RegrowAt = now.Add(def.Regrow)
-		if def.Tool == "faux" {
+		if def.Vanishes {
+			r.Removed = true
+			delete(d.resAt, r.At)
+		} else {
+			r.Depleted = true
+			d.schedule(r, d.minutes)
+		}
+		if def.Tool == "faux" && def.Item == "fibre" {
+			p.Bag["fibre"] += def.Amount - 1
 			events = append(events, d.mowYield(p)...) // fibre, and sometimes a seed
 		} else {
 			p.Bag[def.Item] += def.Amount
@@ -631,7 +668,7 @@ func (d *Domain) strike(p *Player, r *ResourceNode, now time.Time) []Event {
 		}
 		events = append(events, d.gainXP(p, XPResource)...)
 	}
-	return append(events, Event{Msg: protocol.Resource{T: protocol.TypeResource, Resource: resourceView(r)}})
+	return append(events, Event{Msg: resourceMsg(r)})
 }
 
 func (d *Domain) bagEvent(p *Player) Event {
@@ -642,14 +679,9 @@ func (d *Domain) bagEvent(p *Player) Event {
 // resources whose time has come, and tells clients the time now and then.
 func (d *Domain) Tick(now time.Time) []Event {
 	events := d.advanceClock(now)
-	for _, r := range d.resources {
-		// A node does not regrow under a player's feet; it waits until the tile is free.
-		if !r.Depleted || r.Removed || now.Before(r.RegrowAt) || d.occupied(r.At) || d.creatureAt(r.At) != nil {
-			continue
-		}
-		r.Depleted = false
-		r.Hits = r.def().Hits
-		events = append(events, Event{Msg: protocol.Resource{T: protocol.TypeResource, Resource: resourceView(r)}})
+	if m := int(d.minutes); m != d.natureMinute {
+		d.natureMinute = m
+		events = append(events, d.growNature()...)
 	}
 	if step := d.halfHour(); step != d.clockStep {
 		d.clockStep = step
@@ -685,5 +717,10 @@ func (d *Domain) sortedPlayers() []*Player {
 }
 
 func resourceView(r *ResourceNode) protocol.ResourceView {
-	return protocol.ResourceView{ID: r.ID, Kind: r.Kind, X: r.At.X, Y: r.At.Y, Hits: r.Hits, Depleted: r.Depleted, Removed: r.Removed}
+	return protocol.ResourceView{ID: r.ID, Kind: r.Kind, X: r.At.X, Y: r.At.Y, Hits: r.Hits, Stage: r.Stage,
+		Depleted: r.Depleted, Removed: r.Removed}
+}
+
+func resourceMsg(r *ResourceNode) protocol.Resource {
+	return protocol.Resource{T: protocol.TypeResource, Resource: resourceView(r)}
 }

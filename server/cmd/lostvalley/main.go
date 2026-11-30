@@ -55,6 +55,10 @@ func main() {
 		log.Error("load content", "path", *contentPath, "err", err)
 		os.Exit(1)
 	}
+	if err := m.CheckResources(content); err != nil {
+		log.Error("map and content disagree", "err", err)
+		os.Exit(1)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -24,6 +24,7 @@ import { BUFFER_MS, DirInput } from '../input';
 import { findPath, dirTo } from '../path';
 import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
+import { F_STELE, natureFrame, nodeBlocks } from '../nature';
 import type { Constellation } from '../talents';
 
 const TILE = 16;
@@ -32,13 +33,9 @@ const LAYER_GROUND = 'sol';
 const LAYER_MARKERS = 'reperes';
 const MARKER_BED = 'lit';
 const MARKER_CHEST = 'coffre';
+const MARKER_STELE = 'stele';
 
-// Frames of sprites/entities.png (see server/cmd/genassets).
-const RESOURCE_FRAMES: Record<string, [alive: number, depleted: number]> = {
-  arbre: [0, 1],
-  rocher: [2, 3],
-  herbes: [4, 5],
-};
+// Frames of sprites/entities.png (see server/cmd/genassets; wild plants in nature.ts).
 const PLAYER_FRAMES: Record<Dir, number> = { down: 6, left: 7, right: 8, up: 9 };
 const F_BED = 10;
 const F_SOIL_DRY = 11;
@@ -199,6 +196,9 @@ export class ValleyScene extends Phaser.Scene {
   private turn: TurnView = { engaged: false, ready: false, tick: 0 };
   private chestTile: [number, number] | null = null;
   private bedTile: [number, number] | null = null;
+  private steles = new Set<string>(); // "x,y" of the old standing stones
+  private resourceAt = new Map<string, number>(); // "x,y" → resource id
+  private welcomed = false; // past the first state: new resources are seedlings coming up
   private groundLayer!: Phaser.Tilemaps.TilemapLayer;
   private pacer = new ActionPacer();
   private clock = new LocalClock();
@@ -239,6 +239,12 @@ export class ValleyScene extends Phaser.Scene {
       if (name === MARKER_BED) this.bedTile = [tx, ty];
       else this.chestTile = [tx, ty];
       this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', frame).setDepth(ty * TILE + TILE / 2 - 1);
+    }
+    for (const o of markers.filter((m) => m.name === MARKER_STELE)) {
+      const tx = Math.floor((o.x ?? 0) / TILE);
+      const ty = Math.floor((o.y ?? 0) / TILE);
+      this.steles.add(`${tx},${ty}`);
+      this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', F_STELE).setDepth(ty * TILE + TILE / 2);
     }
     this.claimLayer = this.add.graphics().setDepth(0.6).setVisible(false);
     this.ghost = this.add.graphics().setDepth(1e6 + 1);
@@ -557,10 +563,9 @@ export class ValleyScene extends Phaser.Scene {
     if (x < 0 || y < 0 || x >= layer.width || y >= layer.height) return false;
     if (this.groundLayer.getTileAt(x, y)?.properties?.bloquant) return false;
     const at = (t: [number, number] | null) => t !== null && t[0] === x && t[1] === y;
-    if (at(this.bedTile) || at(this.chestTile)) return false;
-    for (const r of this.resources.values()) {
-      if (r.view.x === x && r.view.y === y && (!r.view.depleted || r.view.kind === 'arbre')) return false;
-    }
+    if (at(this.bedTile) || at(this.chestTile) || this.steles.has(`${x},${y}`)) return false;
+    const r = this.resourceOn(x, y);
+    if (r && nodeBlocks(r, this.content)) return false;
     for (const b of this.buildings.values()) {
       if (x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h) return false;
     }
@@ -595,9 +600,9 @@ export class ValleyScene extends Phaser.Scene {
   /** What stands on a tile, as far as the client knows. */
   private tileInfo(x: number, y: number): TileInfo {
     const info: TileInfo = {};
-    for (const r of this.resources.values()) {
-      if (r.view.x === x && r.view.y === y) info.resource = { kind: r.view.kind, depleted: r.view.depleted };
-    }
+    const r = this.resourceOn(x, y);
+    if (r) info.resource = { kind: r.kind, stage: r.stage, depleted: r.depleted };
+    info.stele = this.steles.has(`${x},${y}`);
     const plot = this.plots.get(`${x},${y}`);
     if (plot) info.plot = plot.view;
     for (const c of this.creatures.values()) {
@@ -716,7 +721,7 @@ export class ValleyScene extends Phaser.Scene {
     if (this.groundLayer.getTileAt(x, y)?.properties?.bloquant) return false;
     const at = (t: [number, number] | null) => t !== null && t[0] === x && t[1] === y;
     if (at(this.bedTile) || at(this.chestTile) || this.plots.has(`${x},${y}`)) return false;
-    for (const r of this.resources.values()) if (r.view.x === x && r.view.y === y) return false;
+    if (this.resourceOn(x, y) || this.steles.has(`${x},${y}`)) return false;
     for (const b of this.buildings.values()) {
       if (x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h) return false;
     }
@@ -794,7 +799,9 @@ export class ValleyScene extends Phaser.Scene {
       case 'welcome':
         this.reset();
         this.me = msg.you;
+        this.welcomed = false;
         msg.resources.forEach((r) => this.upsertResource(r));
+        this.welcomed = true;
         msg.plots.forEach((p) => this.upsertPlot(p));
         msg.players.forEach((p) => this.upsertPlayer(p));
         this.clock.set(msg.clock, this.time.now);
@@ -858,6 +865,10 @@ export class ValleyScene extends Phaser.Scene {
             this.closePanels();
             this.cook.show(true);
           }
+          break;
+        }
+        if (msg.code === 'lore') {
+          this.hud.say(`La stèle dit : « ${msg.arg ?? ''} »`, 7000);
           break;
         }
         this.hud.say(this.noticeText(msg), ['fainted', 'ko', 'wave', 'tamed', 'level_up'].includes(msg.code) ? 4500 : 2600);
@@ -938,6 +949,7 @@ export class ValleyScene extends Phaser.Scene {
     this.players.clear();
     this.resources.forEach((r) => r.sprite.destroy());
     this.resources.clear();
+    this.resourceAt.clear();
     this.replacePlots([]);
     [...this.creatures.keys()].forEach((id) => this.removeCreature(id, false));
     [...this.buildings.keys()].forEach((id) => this.removeBuilding(id));
@@ -1272,13 +1284,21 @@ export class ValleyScene extends Phaser.Scene {
     this.players.delete(id);
   }
 
+  /** The resource node standing on a tile, if any. */
+  private resourceOn(x: number, y: number): ResourceView | undefined {
+    const id = this.resourceAt.get(`${x},${y}`);
+    return id === undefined ? undefined : this.resources.get(id)?.view;
+  }
+
   private upsertResource(view: ResourceView): void {
-    const frames = RESOURCE_FRAMES[view.kind];
-    if (!frames) return;
+    const frame = natureFrame(view);
+    if (frame === undefined) return;
+    const key = `${view.x},${view.y}`;
     if (view.removed) {
       const gone = this.resources.get(view.id);
       if (gone) {
         this.resources.delete(view.id);
+        if (this.resourceAt.get(key) === view.id) this.resourceAt.delete(key);
         this.tweens.add({ targets: gone.sprite, alpha: 0, scale: 0.5, duration: 250, onComplete: () => gone.sprite.destroy() });
       }
       return;
@@ -1287,7 +1307,7 @@ export class ValleyScene extends Phaser.Scene {
     const y = view.y * TILE + TILE / 2;
     const existing = this.resources.get(view.id);
     const sprite = existing?.sprite ?? this.add.sprite(x, y, 'entities').setDepth(y);
-    sprite.setFrame(view.depleted ? frames[1] : frames[0]);
+    sprite.setFrame(frame);
     if (existing && !view.depleted && view.hits < existing.view.hits) {
       // A strike that did not finish it: a little shake.
       this.tweens.killTweensOf(sprite);
@@ -1299,7 +1319,15 @@ export class ValleyScene extends Phaser.Scene {
       sprite.setPosition(x, y).setAlpha(0.4);
       this.tweens.add({ targets: sprite, alpha: 1, duration: 250 });
     }
+    const grew = existing ? (existing.view.depleted && !view.depleted) || view.stage > existing.view.stage : this.welcomed;
+    if (grew) {
+      // A new stage, or a seedling coming up: it springs up from the ground.
+      this.tweens.killTweensOf(sprite);
+      sprite.setPosition(x, y).setScale(0.6, 0.3).setAlpha(1);
+      this.tweens.add({ targets: sprite, scaleX: 1, scaleY: 1, duration: 420, ease: 'Back.Out' });
+    }
     this.resources.set(view.id, { view, sprite });
+    this.resourceAt.set(key, view.id);
   }
 
   // ---------- plots ----------

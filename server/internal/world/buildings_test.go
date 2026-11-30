@@ -89,7 +89,7 @@ func TestUprootingGrowsTheDomain(t *testing.T) {
 	}
 	ana.Pos, ana.Facing = Point{19, 0}, protocol.Right
 	s := &steps{t0}
-	for i := 0; i < ResourceKinds["arbre"].Hits; i++ {
+	for i := 0; i < testContent(t).Nature["arbre"].Hits; i++ {
 		d.Use("ana", "hache", s.next())
 	}
 	r := d.Use("ana", "pioche", s.next())

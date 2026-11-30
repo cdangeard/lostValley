@@ -95,7 +95,7 @@
     "navet": 2, "ble": 1, "feve": 1,
     "navet-lune": 4, "ble-ambre": 3, "feve-ronce": 3,
     "carotte": 2, "pomme-de-terre": 1, "tomate": 1, "fraise": 1, "citrouille": 4,
-    "ration": 5, "lait-de-chevre": 4
+    "ration": 5, "lait-de-chevre": 4, "baies": 1, "champignon": 2
   },
   "combat": {
     "rayonEngagement": 5,
@@ -163,7 +163,7 @@
     }
   },
   "lisiere": {
-    "population": 4,
+    "population": 7,
     "especes": ["rongeur-racine", "ronceau", "scarabee-galet"]
   },
   "faune": [
@@ -191,7 +191,7 @@
   },
   "vague": {
     "heure": 20,
-    "base": 2, "parCultures": 8, "parJours": 5, "max": 8,
+    "base": 2, "parCultures": 8, "parJours": 5, "max": 8, "rayon": 36,
     "especesDebut": ["rongeur-racine", "corbeau-voleur"],
     "especes": ["rongeur-racine", "corbeau-voleur", "rongeur-racine", "corbeau-voleur", "ronceau", "scarabee-galet"],
     "joursAvantGrosses": 3
@@ -237,7 +237,50 @@
     }
   },
   "domaine": { "rayonDessouchage": 2 },
+  "nature": {
+    "arbre": {
+      "nom": "Chêne", "outil": "hache", "coups": 3, "objet": "bois", "quantite": 3, "souche": true,
+      "stades": [8, 12, 16], "bloqueDes": 2, "repousse": 8, "repousseStade": 1,
+      "biomes": ["foret", "prairie"], "propagation": 0.03, "rayon": 2, "voisinsMax": 3, "apparition": 0.5, "plafond": 900
+    },
+    "sapin": {
+      "nom": "Sapin", "outil": "hache", "coups": 4, "objet": "bois", "quantite": 4, "souche": true,
+      "stades": [10, 14, 20], "bloqueDes": 2, "repousse": 10, "repousseStade": 1,
+      "biomes": ["sous-bois", "colline"], "propagation": 0.05, "rayon": 2, "voisinsMax": 5, "apparition": 0.4, "plafond": 320
+    },
+    "rocher": {
+      "nom": "Rocher", "outil": "pioche", "coups": 4, "objet": "pierre", "quantite": 2,
+      "stades": [12, 16], "bloqueDes": 1, "repousse": 12, "repousseStade": 0,
+      "biomes": ["colline"], "propagation": 0.03, "rayon": 1, "voisinsMax": 4, "apparition": 0.6, "plafond": 110
+    },
+    "herbes": {
+      "nom": "Hautes herbes", "outil": "faux", "coups": 1, "objet": "fibre", "quantite": 1,
+      "stades": [2], "bloqueDes": 1, "repousse": 2, "repousseStade": 0,
+      "biomes": ["prairie", "marais"], "propagation": 0.08, "rayon": 1, "voisinsMax": 3, "apparition": 1, "plafond": 160
+    },
+    "roseau": {
+      "nom": "Roseaux", "outil": "faux", "coups": 1, "objet": "fibre", "quantite": 2,
+      "stades": [4, 6], "bloqueDes": 2, "repousse": 6, "repousseStade": 1,
+      "biomes": ["marais"], "propagation": 0.12, "rayon": 1, "voisinsMax": 4, "apparition": 0.5, "plafond": 90
+    },
+    "buisson-baies": {
+      "nom": "Buisson à baies", "outil": "", "objet": "baies", "quantite": 3, "souche": true, "arracher": "hache",
+      "stades": [10, 16], "bloqueDes": 1, "repousse": 30, "repousseStade": 2,
+      "biomes": ["prairie", "foret"], "propagation": 0.05, "rayon": 2, "voisinsMax": 3, "apparition": 0.3, "plafond": 70
+    },
+    "champignon": {
+      "nom": "Champignons", "outil": "", "objet": "champignon", "quantite": 1, "disparait": true,
+      "stades": [10], "bloqueDes": 2,
+      "biomes": ["sous-bois", "mousse"], "propagation": 0.2, "rayon": 2, "voisinsMax": 4, "apparition": 1, "plafond": 80
+    },
+    "fleur-des-pres": {
+      "nom": "Fleurs des prés", "outil": "", "objet": "fleur-des-pres", "quantite": 1, "disparait": true,
+      "stades": [8], "bloqueDes": 2,
+      "biomes": ["prairie"], "propagation": 0.1, "rayon": 2, "voisinsMax": 3, "apparition": 1, "plafond": 120
+    }
+  },
   "objets": {
+    "baies": "Baies sauvages", "champignon": "Champignon des bois", "fleur-des-pres": "Fleur des prés",
     "bois": "Bois", "pierre": "Pierre", "fibre": "Fibre",
     "navet": "Navet", "ble": "Blé", "feve": "Fève",
     "navet-lune": "Navet-lune", "ble-ambre": "Blé d'ambre", "feve-ronce": "Fève-ronce",
@@ -247,6 +290,7 @@
     "graine-tomate": "Graines de tomate", "graine-fraise": "Graines de fraisier",
     "graine-citrouille": "Graines de citrouille",
     "soupe-de-navet": "Soupe de navet", "galette-de-ble": "Galette de blé",
+    "tourte-forestiere": "Tourte forestière", "confiture-de-baies": "Confiture de baies",
     "puree-au-lait": "Purée au lait", "ragout-de-feves": "Ragoût de fèves",
     "salade-du-jardin": "Salade du jardin", "tarte-aux-fraises": "Tarte aux fraises",
     "veloute-de-citrouille": "Velouté de citrouille", "pain-d-ambre": "Pain d'ambre",
@@ -288,6 +332,16 @@
     "arrosageConjoint": 8
   },
   "cuisine": {
+    "tourte-forestiere": {
+      "ingredients": { "champignon": 2, "pomme-de-terre": 1 },
+      "vie": 3, "energie": 30, "bonus": { "materiaux": 30 },
+      "description": "Bûcheron : 30 % de chances qu'un arbre ou un rocher donne un de plus."
+    },
+    "confiture-de-baies": {
+      "ingredients": { "baies": 4 },
+      "energie": 25, "bonus": { "economieEnergie": 10, "esquive": 10 },
+      "description": "Sucre des haies : un peu d'énergie économisée, un peu d'esquive."
+    },
     "soupe-de-navet": {
       "ingredients": { "navet": 2, "carotte": 1 },
       "vie": 3, "energie": 25, "bonus": { "vieMax": 2 },
@@ -361,7 +415,8 @@
         "pierre",
         "bois",
         "ration",
-        "galette-de-ble"
+        "galette-de-ble",
+        "tourte-forestiere"
       ],
       "deteste": [
         "fibre",
@@ -455,7 +510,9 @@
         "fibre",
         "ble-ambre",
         "lait-de-chevre",
-        "soupe-de-navet"
+        "soupe-de-navet",
+        "champignon",
+        "fleur-des-pres"
       ],
       "deteste": [
         "bois",
@@ -542,14 +599,17 @@
         "plume-noire",
         "lait-de-chevre",
         "tarte-aux-fraises",
-        "pain-d-ambre"
+        "pain-d-ambre",
+        "fleur-des-pres"
       ],
       "aime": [
         "navet",
         "feve",
         "ble",
         "fraise",
-        "veloute-de-citrouille"
+        "veloute-de-citrouille",
+        "baies",
+        "confiture-de-baies"
       ],
       "deteste": [
         "pierre",
