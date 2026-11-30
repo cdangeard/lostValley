@@ -1,3 +1,4 @@
+import { iconHtml, spriteHtml } from './icons';
 import { itemLabel, type Content } from './content';
 import type { BondView, DialogueMsg } from './net/protocol';
 import { canCraft, heartsText, helpLabel, nextStep, recipeLabel, stageLabel, TASTE_MARK, Tastes } from './villagers';
@@ -126,6 +127,7 @@ export class VillagePanel {
     const def = this.content.villageois?.[msg.villager];
     const b = this.bond(msg.villager);
     const head =
+      `<div class="portrait">${spriteHtml(msg.villager, 64)}</div>` +
       `<div class="who"><b>${esc(this.name(msg.villager))}</b> <span class="title">${esc(def?.titre ?? '')}</span>` +
       `<span class="hearts" title="${b.points} points">${heartsText(b)}</span></div>`;
     let body: string;
@@ -137,7 +139,7 @@ export class VillagePanel {
         ? `<div class="gifts">${items
             .map(([item, n]) => {
               const mark = TASTE_MARK[this.tastes.of(msg.villager, item) ?? 'parle'] ?? '';
-              return `<button type="button" data-act="give" data-item="${esc(item)}">${esc(itemLabel(item, this.content))}` +
+              return `<button type="button" data-act="give" data-item="${esc(item)}">${iconHtml(item, 20)}${esc(itemLabel(item, this.content))}` +
                 ` <span class="count">${n}</span>${mark ? ` <span class="taste">${mark}</span>` : ''}</button>`;
             })
             .join('')}</div>`
@@ -182,7 +184,7 @@ export class VillagePanel {
       const next = nextStep(b, this.content, !!partner && partner.villager !== b.villager);
       const help = b.stage === 'marie' && def ? `${def.nom} ${helpLabel(def.aide)}.` : '';
       return (
-        `<div class="villager"><div><b>${esc(def?.nom ?? b.villager)}</b> <span class="title">${esc(def?.titre ?? '')}</span></div>` +
+        `<div class="villager"><div class="portrait">${spriteHtml(b.villager, 32)}</div><div><b>${esc(def?.nom ?? b.villager)}</b> <span class="title">${esc(def?.titre ?? '')}</span></div>` +
         `<div class="hearts">${heartsText(b)}${stage ? ` <span class="stage">${esc(stage)}</span>` : ''}</div>` +
         `<div class="today">${today}</div>` +
         (next ? `<div class="next">${esc(next)}</div>` : '') +

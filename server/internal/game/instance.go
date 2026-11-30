@@ -221,7 +221,11 @@ func (in *Instance) Handle(c *Client, msg any) {
 		var res world.Result
 		switch m := msg.(type) {
 		case *protocol.Move:
-			seq, res = m.Seq, in.domain.Move(c.PlayerID, m.Dir, now)
+			if m.Face {
+				seq, res = m.Seq, in.domain.Face(c.PlayerID, m.Dir, now)
+			} else {
+				seq, res = m.Seq, in.domain.Move(c.PlayerID, m.Dir, now)
+			}
 		case *protocol.Use:
 			seq, res = m.Seq, in.domain.Use(c.PlayerID, m.Item, now)
 		case *protocol.Wait:

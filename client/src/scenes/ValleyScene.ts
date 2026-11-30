@@ -19,7 +19,10 @@ import type {
   TurnView,
   VillagerView,
 } from '../net/protocol';
+import { BUFFER_MS, DirInput } from '../input';
+import { findPath, dirTo } from '../path';
 import { footprint, footprintTiles } from '../placement';
+import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
 import type { Constellation } from '../talents';
 
 const TILE = 16;
@@ -74,6 +77,28 @@ const F_CHEST = 38;
 const VILLAGER_FRAMES: Record<string, number> = { bram: 49, ysolde: 50, pimprenelle: 51 };
 
 const DIR_STEP: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const DIR_NAMES = ['up', 'down', 'left', 'right'] as const;
+
+// The colour of the target tile's corners, by what E would do there.
+const TONE_COLORS: Record<Tone, [color: number, alpha: number]> = {
+  none: [0xf3ead2, 0.35],
+  idle: [0xf3ead2, 0.6],
+  work: [0xf3d27a, 0.95],
+  harvest: [0x9be36b, 1],
+  foe: [0xff7a5c, 1],
+  friend: [0xf6a6c0, 0.95],
+  home: [0x9fd0f0, 0.95],
+  blocked: [0xd9a08a, 0.7],
+};
+const LABEL_FONT = '"Jersey 10", system-ui, sans-serif';
+
+/** A walk the player asked for with a click: steps, then turn to face the target, then maybe act. */
+interface Route {
+  steps: Dir[];
+  face: Dir | null;
+  act: boolean;
+  goal: [number, number];
+}
 
 // What a refused action means to the player. Silent ones are left out.
 const REASONS: Record<string, string> = {
@@ -170,7 +195,19 @@ export class ValleyScene extends Phaser.Scene {
   private pacer = new ActionPacer();
   private clock = new LocalClock();
   private selected = '';
-  private facingMarker!: Phaser.GameObjects.Rectangle;
+  private target!: Phaser.GameObjects.Graphics;
+  private hover: [number, number] | null = null;
+  private dirs = new DirInput();
+  private useAt = -Infinity; // when E was last pressed, so a quick tap is never lost
+  private lastSent: Action['kind'] | '' = '';
+  private route: Route | null = null;
+  private fromRoute = false; // the wanted action comes from the route
+  private routeSeq = 0;
+  private moveSeq = 0; // the last move or turn sent, to undo its prediction if refused
+  private localFacing: Dir | null = null; // where the player looks before the server confirms
+  private pending: { x: number; y: number } | null = null; // the step shown before the server confirms
+  private hint: Hint = { verb: '', tone: 'none' };
+  private hurt = false; // below full health: food in hand gets eaten
   private night!: Phaser.GameObjects.Rectangle;
   private rain!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'use' | 'wait', Phaser.Input.Keyboard.Key[]>;
@@ -202,11 +239,7 @@ export class ValleyScene extends Phaser.Scene {
     this.fitZoom();
     this.scale.on('resize', () => this.fitZoom());
 
-    this.facingMarker = this.add
-      .rectangle(0, 0, TILE, TILE)
-      .setStrokeStyle(1, 0xf3ead2, 0.55)
-      .setDepth(1e6)
-      .setVisible(false);
+    this.target = this.add.graphics().setDepth(1e6);
 
     // Night: one dark veil over the whole map, thicker as the hours pass.
     this.night = this.add
@@ -243,6 +276,20 @@ export class ValleyScene extends Phaser.Scene {
       use: [k(K.SPACE), k(K.E)],
       wait: [k(K.X)],
     };
+    // Arrows go through DirInput: a tap turns, holding walks.
+    for (const dir of DIR_NAMES) {
+      for (const key of this.keys[dir]) {
+        key.on('down', () => {
+          if (this.talents.open) return;
+          this.route = null;
+          this.dirs.press(dir, this.time.now, this.facing());
+        });
+        key.on('up', () => {
+          if (!this.keys[dir].some((other) => other.isDown)) this.dirs.release(dir);
+        });
+      }
+    }
+    k(K.H).on('down', () => this.hud.toggleKeys());
     k(K.B).on('down', () => !this.talents.open && this.toggleBuild());
     k(K.T).on('down', () => this.toggleTalents());
     k(K.R).on('down', () => this.toggleVillage());
@@ -251,6 +298,8 @@ export class ValleyScene extends Phaser.Scene {
         if (this.village.talking) {
           this.holdUse = true;
           this.village.advance();
+        } else {
+          this.useAt = this.time.now;
         }
       });
     }
@@ -268,6 +317,18 @@ export class ValleyScene extends Phaser.Scene {
         }),
       ),
     );
+    // The mouse: hovering shows the tile, a click walks there or acts on it.
+    this.input.on('pointermove', (ptr: Phaser.Input.Pointer) => {
+      this.hover = ptr.wasTouch ? null : [Math.floor(ptr.worldX / TILE), Math.floor(ptr.worldY / TILE)];
+    });
+    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+      if (ptr.button !== 0) return;
+      this.clickTile(Math.floor(ptr.worldX / TILE), Math.floor(ptr.worldY / TILE));
+    });
+    this.game.canvas.addEventListener('mouseleave', () => (this.hover = null));
+    // Keys released while the window was away never send their 'up': forget them.
+    this.game.events.on(Phaser.Core.Events.BLUR, () => this.dirs.clear());
+    this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.dirs.clear());
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
       if (!this.talents.open) this.cycle(dy > 0 ? 1 : -1);
     });
@@ -310,18 +371,37 @@ export class ValleyScene extends Phaser.Scene {
   }
 
   update(time: number): void {
-    const wanted = this.wantedAction();
+    const wanted = this.wantedAction(time);
+    const fromRoute = this.fromRoute;
     const next = this.pacer.next(time, wanted);
     if (next) {
       const a = next.action;
       const seq = next.seq;
       let sent = false;
       switch (a.kind) {
+        case 'face':
+          sent = this.conn.send({ t: 'move', seq, dir: a.dir, face: true });
+          if (sent) {
+            this.dirs.sent(a, time);
+            this.moveSeq = seq;
+            this.predictFacing(a.dir);
+          }
+          break;
         case 'move':
           sent = this.conn.send({ t: 'move', seq, dir: a.dir });
+          if (sent) {
+            this.dirs.sent(a, time);
+            this.moveSeq = seq;
+            this.predictStep(a.dir);
+            if (fromRoute && this.route) {
+              this.route.steps.shift();
+              this.routeSeq = seq;
+            }
+          }
           break;
         case 'use':
           sent = this.conn.send({ t: 'use', seq, item: a.item });
+          if (sent) this.swing();
           break;
         case 'wait':
           sent = this.conn.send({ t: 'wait', seq });
@@ -334,42 +414,219 @@ export class ValleyScene extends Phaser.Scene {
           break;
       }
       if (!sent) this.pacer.reset();
+      else {
+        this.lastSent = a.kind;
+        // A key took over from a click, or the click's action went out: the route is done.
+        if (!fromRoute && (a.kind === 'move' || a.kind === 'face')) this.route = null;
+        if (fromRoute && a.kind !== 'move' && a.kind !== 'face') this.route = null;
+        if (a.kind === 'use' || a.kind === 'build' || a.kind === 'dismantle') this.useAt = -Infinity;
+      }
     }
-    this.updateFacingMarker();
+    this.updateTarget(time);
     this.updateGhost();
     this.updateSky();
     this.updateGlows();
   }
 
-  private wantedAction(): Action | null {
-    // Au pas, nothing goes out until the world waits for us.
-    if (this.turn.engaged && !this.turn.ready) return null;
-    if (this.talents.open) return null;
+  private wantedAction(now: number): Action | null {
+    this.fromRoute = false;
+    if (this.talents.open) {
+      this.dirs.clear();
+      return null;
+    }
     const down = (keys: Phaser.Input.Keyboard.Key[]) => keys.some((key) => key.isDown);
     if (this.holdUse && !down(this.keys.use)) this.holdUse = false;
+    const intent = this.dirs.want(now, this.facing());
     if (this.village.talking) {
       // Walking away ends the conversation.
-      if ((['up', 'down', 'left', 'right'] as const).some((d) => down(this.keys[d]))) this.village.close();
+      if (intent || this.dirs.holding) this.village.close();
       else return null;
     }
-    for (const dir of ['up', 'down', 'left', 'right'] as const) {
-      if (down(this.keys[dir])) {
-        if (this.hud.chestOpen) this.hud.showChest(false);
-        return { kind: 'move', dir };
+    if (intent && this.hud.chestOpen) this.hud.showChest(false);
+    // Turning in place is free, even au pas.
+    if (intent?.kind === 'face') return intent;
+    // Au pas, nothing else goes out until the world waits for us.
+    if (this.turn.engaged && !this.turn.ready) return null;
+
+    const useHeld = down(this.keys.use) && !this.holdUse;
+    const useTapped = now - this.useAt < BUFFER_MS;
+    if (intent) {
+      // E held while walking: act on the tile ahead, step, act again… one tile at a time.
+      const working = useHeld && !this.building && !this.hud.chestOpen;
+      if (working && this.lastSent !== 'use' && intent.dir === this.facing()) return { kind: 'use', item: this.selected };
+      return intent;
+    }
+    if (this.route) {
+      const step = this.route.steps[0];
+      if (step) {
+        this.fromRoute = true;
+        return { kind: 'move', dir: step };
+      }
+      if (this.route.face && this.route.face !== this.facing()) {
+        this.fromRoute = true;
+        return { kind: 'face', dir: this.route.face };
+      }
+      if (!this.route.act) {
+        this.route = null;
+      } else {
+        // Kept until the action really goes out (the pacer may still be busy).
+        const action = this.useAction();
+        if (!action) this.route = null;
+        else this.fromRoute = true;
+        return action;
       }
     }
     if (down(this.keys.wait) && this.turn.engaged) return { kind: 'wait' };
-    if (down(this.keys.use)) {
-      if (this.building === DISMANTLE) return { kind: 'dismantle' };
-      if (this.building) {
-        const spot = this.buildSpot();
-        if (spot) return { kind: 'build', building: this.building, x: spot.x, y: spot.y };
-        return null;
-      }
-      if (this.hud.chestOpen || this.holdUse) return null;
-      return { kind: 'use', item: this.selected };
-    }
+    if (useHeld || useTapped) return this.useAction();
     return null;
+  }
+
+  /** What E does: build, take down, or use the item in hand. */
+  private useAction(): Action | null {
+    if (this.building === DISMANTLE) return { kind: 'dismantle' };
+    if (this.building) {
+      const spot = this.buildSpot();
+      if (spot) return { kind: 'build', building: this.building, x: spot.x, y: spot.y };
+      return null;
+    }
+    if (this.hud.chestOpen || this.holdUse) return null;
+    return { kind: 'use', item: this.selected };
+  }
+
+  // ---------- movement: prediction, clicks ----------
+
+  /** Where the player looks, counting a turn the server has not confirmed yet. */
+  private facing(): Dir | undefined {
+    return this.localFacing ?? this.players.get(this.me)?.view.facing;
+  }
+
+  private predictFacing(dir: Dir): void {
+    const me = this.players.get(this.me);
+    if (!me) return;
+    this.localFacing = dir;
+    me.sprite.setFrame(PLAYER_FRAMES[dir]);
+  }
+
+  /** Start the step on screen right away when the way looks free; the server confirms or undoes it. */
+  private predictStep(dir: Dir): void {
+    this.predictFacing(dir);
+    const me = this.players.get(this.me);
+    if (!me || me.view.sleeping) return;
+    const from = this.pending ?? me.view;
+    const x = from.x + DIR_STEP[dir][0];
+    const y = from.y + DIR_STEP[dir][1];
+    if (!this.walkable(x, y)) return;
+    this.pending = { x, y };
+    this.puff(me.sprite.x, me.sprite.y + 6);
+    this.slide(me, x, y);
+  }
+
+  private slide(p: PlayerSprite, tx: number, ty: number): void {
+    const x = tx * TILE + TILE / 2;
+    const y = ty * TILE + TILE / 2;
+    this.tweens.killTweensOf([p.sprite, p.label]);
+    p.sprite.setScale(1);
+    this.tweens.add({ targets: p.sprite, x, y, duration: STEP_MS, ease: 'Linear' });
+    this.tweens.add({ targets: p.label, x, y: y - 11, duration: STEP_MS, ease: 'Linear' });
+    // A little hop on each step.
+    this.tweens.add({ targets: p.sprite, scaleY: 0.92, duration: STEP_MS / 2, yoyo: true, ease: 'Sine.easeInOut' });
+    p.sprite.setDepth(y + 0.5);
+  }
+
+  /** The server refused a move: put the player back where it says. */
+  private undoPrediction(): void {
+    const me = this.players.get(this.me);
+    if (this.pending && me) this.slide(me, me.view.x, me.view.y);
+    this.pending = null;
+  }
+
+  /** A client-side guess of whether the player may step on a tile (world.Domain.Walkable). */
+  private walkable(x: number, y: number): boolean {
+    const layer = this.groundLayer.layer;
+    if (x < 0 || y < 0 || x >= layer.width || y >= layer.height) return false;
+    if (this.groundLayer.getTileAt(x, y)?.properties?.bloquant) return false;
+    const at = (t: [number, number] | null) => t !== null && t[0] === x && t[1] === y;
+    if (at(this.bedTile) || at(this.chestTile)) return false;
+    for (const r of this.resources.values()) {
+      if (r.view.x === x && r.view.y === y && (!r.view.depleted || r.view.kind === 'arbre')) return false;
+    }
+    for (const b of this.buildings.values()) {
+      if (x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h) return false;
+    }
+    for (const c of this.creatures.values()) if (c.view.x === x && c.view.y === y) return false;
+    for (const v of this.villagers.values()) if (v.view.x === x && v.view.y === y) return false;
+    return true;
+  }
+
+  /** A click on the map: act on a neighbouring tile, or walk to a farther one. */
+  private clickTile(x: number, y: number): void {
+    const me = this.players.get(this.me);
+    if (!me || this.talents.open || this.village.talking || this.building || this.dirs.holding) return;
+    this.hud.showChest(false);
+    // From where the player is shown, which may be a step ahead of the server.
+    const from = this.pending ?? me.view;
+    if (from.x === x && from.y === y) return;
+    const dir = dirTo(from.x, from.y, x, y);
+    if (dir) {
+      this.route = { steps: [], face: dir, act: true, goal: [x, y] };
+      return;
+    }
+    const path = findPath(from.x, from.y, x, y, (tx, ty) => this.walkable(tx, ty), 4000);
+    if (!path) {
+      this.hud.say('Pas de chemin par là.', 1400);
+      this.route = null;
+      return;
+    }
+    this.route = { ...path, act: false, goal: [x, y] };
+  }
+
+  /** What stands on a tile, as far as the client knows. */
+  private tileInfo(x: number, y: number): TileInfo {
+    const info: TileInfo = {};
+    for (const r of this.resources.values()) {
+      if (r.view.x === x && r.view.y === y) info.resource = { kind: r.view.kind, depleted: r.view.depleted };
+    }
+    const plot = this.plots.get(`${x},${y}`);
+    if (plot) info.plot = plot.view;
+    for (const c of this.creatures.values()) {
+      if (c.view.x === x && c.view.y === y) info.creature = { kind: c.view.kind, hostile: hostile(c.view), mine: c.view.owner === this.me };
+    }
+    for (const v of this.villagers.values()) {
+      if (v.view.x === x && v.view.y === y) info.villager = this.content.villageois?.[v.view.id]?.nom ?? v.view.id;
+    }
+    for (const b of this.buildings.values()) {
+      if (x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h) info.building = b.view.kind;
+    }
+    const at = (t: [number, number] | null) => t !== null && t[0] === x && t[1] === y;
+    info.bed = at(this.bedTile);
+    info.chest = at(this.chestTile);
+    const props = this.groundLayer.getTileAt(x, y)?.properties as Record<string, unknown> | undefined;
+    info.water = !!props?.eau;
+    info.cultivable = !!props?.cultivable;
+    info.hurt = this.hurt;
+    return info;
+  }
+
+  // ---------- feedback ----------
+
+  /** A tool swing: a squash of the player and a burst on the target tile. */
+  private swing(): void {
+    const me = this.players.get(this.me);
+    const facing = this.facing();
+    if (!me || !facing) return;
+    this.tweens.add({ targets: me.sprite, scaleX: 1.12, scaleY: 0.86, duration: 70, yoyo: true, ease: 'Quad.easeOut' });
+    const base = this.pending ?? me.view;
+    const tx = (base.x + DIR_STEP[facing][0]) * TILE + TILE / 2;
+    const ty = (base.y + DIR_STEP[facing][1]) * TILE + TILE / 2;
+    const [color] = TONE_COLORS[this.hint.tone];
+    const ring = this.add.rectangle(tx, ty, 6, 6).setStrokeStyle(1, color, 1).setDepth(1e6 + 2);
+    this.tweens.add({ targets: ring, width: TILE + 2, height: TILE + 2, alpha: 0, duration: 260, ease: 'Cubic.Out', onComplete: () => ring.destroy() });
+  }
+
+  /** A puff of dust behind a step. */
+  private puff(x: number, y: number): void {
+    const dot = this.add.circle(x, y, 2, 0xe6d1a0, 0.7).setDepth(y - 0.1);
+    this.tweens.add({ targets: dot, scale: 2.2, alpha: 0, y: y - 2, duration: 300, ease: 'Quad.Out', onComplete: () => dot.destroy() });
   }
 
   // ---------- build mode ----------
@@ -420,6 +677,7 @@ export class ValleyScene extends Phaser.Scene {
     this.building = '';
     this.hud.showBuild(false, '');
     this.hud.showChest(false);
+    this.hud.toggleKeys(false);
     this.claimLayer.setVisible(false);
     this.ghost.clear();
   }
@@ -534,6 +792,7 @@ export class ValleyScene extends Phaser.Scene {
         (msg.villagers ?? []).forEach((v) => this.upsertVillager(v));
         this.village.setBonds(msg.bonds ?? []);
         this.hud.setStats(msg.stats);
+        this.hurt = msg.stats.hp < msg.stats.maxHp;
         msg.creatures.forEach((c) => this.upsertCreature(c));
         msg.buildings.forEach((b) => this.upsertBuilding(b));
         this.claim = msg.claim;
@@ -570,6 +829,7 @@ export class ValleyScene extends Phaser.Scene {
         break;
       case 'stats':
         this.hud.setStats(msg.stats);
+        this.hurt = msg.stats.hp < msg.stats.maxHp;
         break;
       case 'notice':
         if (msg.code === 'workshop') {
@@ -626,6 +886,12 @@ export class ValleyScene extends Phaser.Scene {
         break;
       case 'ack':
         this.pacer.acked(msg.seq);
+        if (!msg.ok && msg.seq === this.moveSeq) {
+          // A wall only turns the player (the server says so); anything else undoes the turn too.
+          if (msg.reason !== 'blocked') this.localFacing = null;
+          this.undoPrediction();
+        }
+        if (!msg.ok && msg.seq === this.routeSeq) this.route = null;
         if (!msg.ok && msg.reason && REASONS[msg.reason]) this.hud.say(REASONS[msg.reason]);
         break;
       case 'error':
@@ -637,6 +903,10 @@ export class ValleyScene extends Phaser.Scene {
 
   private reset(): void {
     this.pacer.reset();
+    this.route = null;
+    this.pending = null;
+    this.localFacing = null;
+    this.dirs.clear();
     this.players.forEach((p) => {
       p.sprite.destroy();
       p.label.destroy();
@@ -732,8 +1002,8 @@ export class ValleyScene extends Phaser.Scene {
       this.tweens.add({ targets: sprite, alpha: 1, duration: 500 });
       const label = this.add
         .text(x, y - 11, name, {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: '6px',
+          fontFamily: LABEL_FONT,
+          fontSize: '8px',
           color: '#f6c6d0',
           stroke: '#1d2b1f',
           strokeThickness: 2,
@@ -839,9 +1109,8 @@ export class ValleyScene extends Phaser.Scene {
     const color = hit.target === 'player' ? '#ff8a73' : hit.amount === 0 ? '#bdbdbd' : '#fff4d6';
     const text = this.add
       .text(x, y, hit.dodged ? 'esquive' : hit.amount === 0 ? 'paré' : `-${hit.amount}`, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '8px',
-        fontStyle: 'bold',
+        fontFamily: LABEL_FONT,
+        fontSize: '10px',
         color,
         stroke: '#1d1d1d',
         strokeThickness: 2,
@@ -875,8 +1144,8 @@ export class ValleyScene extends Phaser.Scene {
       });
       const label = this.add
         .text((view.x + view.w / 2) * TILE, view.y * TILE - 1, '', {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: '6px',
+          fontFamily: LABEL_FONT,
+          fontSize: '8px',
           color: '#f3ead2',
           stroke: '#1d2b1f',
           strokeThickness: 2,
@@ -922,8 +1191,8 @@ export class ValleyScene extends Phaser.Scene {
       const sprite = this.add.sprite(x, y, 'entities', PLAYER_FRAMES[view.facing]);
       const label = this.add
         .text(x, y - 11, view.name, {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: '6px',
+          fontFamily: LABEL_FONT,
+          fontSize: '8px',
           color: view.id === this.me ? '#f3d27a' : '#f3ead2',
           stroke: '#1d2b1f',
           strokeThickness: 2,
@@ -933,10 +1202,21 @@ export class ValleyScene extends Phaser.Scene {
         .setDepth(3e6);
       p = { view, sprite, label };
       this.players.set(view.id, p);
+      // One's own name is known: it would only hide the tile ahead.
+      if (view.id === this.me) label.setVisible(false);
       if (view.id === this.me) this.cameras.main.startFollow(sprite, true, 0.2, 0.2);
+    } else if (view.id === this.me && this.pending && this.pending.x === view.x && this.pending.y === view.y) {
+      // The step the screen already shows: nothing to redo.
+      this.pending = null;
+      p.view = view;
+    } else if (view.id === this.me && this.pending && view.x === p.view.x && view.y === p.view.y) {
+      // News from before the step (a hit, a turn): keep the step on screen.
+      p.view = view;
     } else {
       const dist = Math.abs(view.x - p.view.x) + Math.abs(view.y - p.view.y);
       this.tweens.killTweensOf([p.sprite, p.label]);
+      p.sprite.setScale(1);
+      if (view.id === this.me) this.pending = null;
       if (dist === 1) {
         this.tweens.add({ targets: p.sprite, x, y, duration: STEP_MS, ease: 'Linear' });
         this.tweens.add({ targets: p.label, x, y: y - 11, duration: STEP_MS, ease: 'Linear' });
@@ -945,6 +1225,10 @@ export class ValleyScene extends Phaser.Scene {
         p.label.setPosition(x, y - 11);
       }
       p.view = view;
+    }
+    if (view.id === this.me) {
+      this.localFacing = null;
+      p.label.setVisible(!!view.sleeping); // one's own name only says one is asleep
     }
     p.label.setText(view.sleeping ? `${view.name} · zZ` : view.name);
     p.sprite.setFrame(PLAYER_FRAMES[view.facing]).setDepth(y + 0.5).setAlpha(view.sleeping ? 0.75 : 1);
@@ -1066,26 +1350,53 @@ export class ValleyScene extends Phaser.Scene {
     this.hud.setClock(view, minute);
   }
 
-  private updateFacingMarker(): void {
+  /** The tile E acts on: corners in the colour of what would happen, and the hint above the hotbar. */
+  private updateTarget(time: number): void {
+    const g = this.target;
+    g.clear();
     const me = this.players.get(this.me);
-    if (!me) {
-      this.facingMarker.setVisible(false);
+    const facing = this.facing();
+    if (!me || !facing) {
+      this.hud.setHint('', 'none');
       return;
     }
-    const [dx, dy] = DIR_STEP[me.view.facing];
-    const tx = me.view.x + dx;
-    const ty = me.view.y + dy;
-    const resource = [...this.resources.values()].some((r) => r.view.x === tx && r.view.y === ty && !r.view.depleted);
-    const plot = this.plots.get(`${tx},${ty}`);
-    const ripe = plot?.view.state === 'culture' && (plot.view.growth ?? 0) >= (plot.view.days ?? 1);
-    const faced = [...this.creatures.values()].find((c) => c.view.x === tx && c.view.y === ty);
-    const foe = faced !== undefined && hostile(faced.view);
-    const friend = faced !== undefined && !foe;
-    const color = foe ? 0xff7a5c : friend ? 0xf3a6b0 : ripe ? 0x9be36b : resource || plot ? 0xe0b25c : 0xf3ead2;
-    this.facingMarker
-      .setPosition(tx * TILE + TILE / 2, ty * TILE + TILE / 2)
-      .setStrokeStyle(1, color, foe || friend || resource || plot ? 0.9 : 0.3)
-      .setVisible(!this.building || this.building === DISMANTLE);
+    const base = this.pending ?? me.view;
+    const tx = base.x + DIR_STEP[facing][0];
+    const ty = base.y + DIR_STEP[facing][1];
+    if (this.building === DISMANTLE) this.hint = { verb: 'Démonter', tone: 'blocked' };
+    else if (this.building) this.hint = { verb: `Poser : ${this.content.batiments[this.building]?.nom ?? this.building}`, tone: 'work' };
+    else this.hint = describeTarget(this.tileInfo(tx, ty), this.selected, this.tools, this.content);
+    this.hud.setHint(this.hint.verb, this.hint.tone);
+
+    // A route's goal: a small marker where the click asked to go.
+    if (this.route) {
+      const [gx, gy] = this.route.goal;
+      g.lineStyle(1, 0xf3d27a, 0.8).strokeCircle(gx * TILE + TILE / 2, gy * TILE + TILE / 2, 3 + Math.sin(time / 120));
+    }
+    // The hovered tile, faintly.
+    if (this.hover && !(this.hover[0] === tx && this.hover[1] === ty)) {
+      g.lineStyle(1, 0xffffff, 0.25).strokeRect(this.hover[0] * TILE + 0.5, this.hover[1] * TILE + 0.5, TILE - 1, TILE - 1);
+    }
+    if (this.building && this.building !== DISMANTLE) return; // the ghost shows the footprint instead
+    const [color, alpha] = TONE_COLORS[this.hint.tone];
+    const pulse = this.hint.verb ? 0.75 + 0.25 * Math.sin(time / 160) : 1;
+    // Corner brackets, a pixel out when there is something to do.
+    const out = this.hint.verb ? Math.round(1 + Math.sin(time / 160)) : 0;
+    const x0 = tx * TILE - out + 0.5;
+    const y0 = ty * TILE - out + 0.5;
+    const x1 = (tx + 1) * TILE + out - 0.5;
+    const y1 = (ty + 1) * TILE + out - 0.5;
+    const c = 4;
+    g.lineStyle(1, color, alpha * pulse);
+    g.beginPath();
+    g.moveTo(x0, y0 + c).lineTo(x0, y0).lineTo(x0 + c, y0);
+    g.moveTo(x1 - c, y0).lineTo(x1, y0).lineTo(x1, y0 + c);
+    g.moveTo(x1, y1 - c).lineTo(x1, y1).lineTo(x1 - c, y1);
+    g.moveTo(x0 + c, y1).lineTo(x0, y1).lineTo(x0, y1 - c);
+    g.strokePath();
+    if (this.hint.tone === 'harvest' || this.hint.tone === 'foe') {
+      g.fillStyle(color, 0.12 * pulse).fillRect(tx * TILE, ty * TILE, TILE, TILE);
+    }
   }
 
   /** A soft round light, drawn over the night veil by the owl's lantern, and a pixel heart for tamed creatures. */

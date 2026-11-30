@@ -39,7 +39,10 @@ Ouvre http://localhost:5173. Deux onglets du même navigateur pilotent **le mêm
 
 Sans `-db`, le serveur tourne en mémoire et prévient que rien ne sera gardé.
 
-Commandes : flèches, ZQSD ou WASD pour se déplacer ; 1 à 9, la molette ou un clic pour choisir
+Commandes : flèches, ZQSD ou WASD pour se déplacer (une pression brève tourne le personnage sur
+place, maintenir fait marcher) ; E maintenu avec une direction fait avancer en travaillant (agir sur
+la case devant, avancer, recommencer) ; un clic sur une case voisine s'y tourne et agit, plus loin il
+y marche ; H affiche l'aide. 1 à 9, la molette ou un clic pour choisir
 un outil, des graines ou de la nourriture ; Espace ou E pour l'utiliser sur la case en face. Face à
 une culture mûre, E récolte quel que soit l'objet en main ; face au lit, E va dormir ; face au
 coffre, E l'ouvre. B ouvre le menu de construction (1 à 9 pour choisir, E pour poser, Échap pour

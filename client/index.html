@@ -9,10 +9,12 @@
   <body>
     <div id="game"></div>
     <div id="hud">
-      <div id="status" class="panel">Connexion…</div>
+      <div id="vitals" class="panel">
+        <div id="energy"></div>
+        <div id="level"></div>
+        <div id="status">Connexion…</div>
+      </div>
       <div id="clock" class="panel"></div>
-      <div id="energy" class="panel"></div>
-      <div id="level" class="panel"></div>
       <div id="inventory" class="panel"></div>
       <div id="toast" class="panel"></div>
       <div id="turn" class="panel"></div>
@@ -21,12 +23,25 @@
       <div id="talents" class="panel"></div>
       <div id="village" class="panel"></div>
       <div id="dialogue" class="panel"></div>
+      <div id="keys" class="panel">
+        <div class="title">Commandes</div>
+        <dl>
+          <dt><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> ou <kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd></dt>
+          <dd>Une pression : se tourner sur place. Maintenir : marcher.</dd>
+          <dt><kbd>E</kbd> ou <kbd>Espace</kbd></dt><dd>Utiliser l'objet en main sur la case visée (maintenir pour répéter).</dd>
+          <dt><kbd>E</kbd> + direction</dt><dd>Avancer en travaillant : agir sur la case devant, avancer, recommencer.</dd>
+          <dt>Clic</dt><dd>Sur une case voisine : s'y tourner et agir. Plus loin : y marcher.</dd>
+          <dt><kbd>1</kbd>…<kbd>9</kbd> · molette</dt><dd>Choisir l'objet en main.</dd>
+          <dt><kbd>X</kbd></dt><dd>Attendre un pas (au pas, en combat).</dd>
+          <dt><kbd>B</kbd> · <kbd>T</kbd> · <kbd>R</kbd></dt><dd>Construire · Talents · Villageois.</dd>
+          <dt><kbd>H</kbd> · <kbd>Échap</kbd></dt><dd>Afficher cette aide · fermer les fenêtres.</dd>
+        </dl>
+        <div class="note">Face à quelqu'un : <kbd>E</kbd> pour parler. Avec sa nourriture en main : apprivoiser. Le lit : dormir et sauvegarder.</div>
+      </div>
       <div id="bottom">
+        <div id="hint"></div>
         <div id="hotbar"></div>
-        <div id="help" class="panel">
-          Flèches ou ZQSD : bouger · 1 à 9 ou molette : choisir · Espace ou E : utiliser · B : construire ·
-          T : talents · R : villageois · E face à quelqu'un : parler · X : attendre (au pas) · E avec sa nourriture : apprivoiser · Le lit : dormir et sauvegarder
-        </div>
+        <div id="help"><kbd>H</kbd> aide</div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

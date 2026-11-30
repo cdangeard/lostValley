@@ -7,7 +7,8 @@ export type Dir = 'up' | 'down' | 'left' | 'right';
 // ---------- client → server ----------
 
 export interface Hello { t: 'hello'; version: number; playerId: string; name?: string }
-export interface Move { t: 'move'; seq: number; dir: Dir }
+/** Step one tile; with face, only turn to dir in place (free, even au pas). */
+export interface Move { t: 'move'; seq: number; dir: Dir; face?: boolean }
 /** item: a tool ("houe"…), a seed ("graine-navet"…) or "" for bare hands. */
 export interface Use { t: 'use'; seq: number; item: string }
 /** Spend one combat tick doing nothing (only au pas). */

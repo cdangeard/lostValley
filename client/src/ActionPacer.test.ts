@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ActionPacer, USE_MS, STEP_MS } from './ActionPacer';
+import { ActionPacer, FACE_MS, USE_MS, STEP_MS } from './ActionPacer';
 
 describe('ActionPacer', () => {
   it('sends nothing when nothing is wanted', () => {
@@ -38,5 +38,13 @@ describe('ActionPacer', () => {
     expect(p.next(1000, { kind: 'use', item: 'houe' })).toBeNull();
     p.reset();
     expect(p.next(1000, { kind: 'use', item: 'houe' })).not.toBeNull();
+  });
+
+  it('turning in place is quicker than a step', () => {
+    const p = new ActionPacer();
+    p.next(0, { kind: 'face', dir: 'left' });
+    p.acked(1);
+    expect(p.next(FACE_MS - 1, { kind: 'move', dir: 'left' })).toBeNull();
+    expect(p.next(FACE_MS, { kind: 'move', dir: 'left' })).not.toBeNull();
   });
 });
