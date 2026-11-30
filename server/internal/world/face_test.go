@@ -40,6 +40,7 @@ func TestFaceIsFreeAuPas(t *testing.T) {
 	d := joined(t, m, "ana")
 	c, _ := d.spawn("rongeur-racine", Point{4, 1}, false)
 	still(c)
+	spot(d, c, "ana")
 	ana := d.Player("ana")
 	if !d.engaged(ana) {
 		t.Fatal("ana should be au pas")

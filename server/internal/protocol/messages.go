@@ -10,7 +10,7 @@ import (
 )
 
 // Version is bumped whenever a message changes shape.
-const Version = 7
+const Version = 8
 
 // Directions a player can face or step in.
 const (
@@ -308,7 +308,22 @@ type CreatureView struct {
 	OwnerName  string `json:"ownerName,omitempty"`
 	Mode       string `json:"mode,omitempty"`    // tamed: "suit" (follows its player) or "maison" (stays home)
 	Resting    bool   `json:"resting,omitempty"` // tamed and worn out: home until morning
+	Home       int    `json:"home,omitempty"`    // tamed: the ID of the habitat it lives in
+	// Sated: it ate less than an hour ago and refuses food until SatedUntil
+	// (minute of the day).
+	Sated      bool `json:"sated,omitempty"`
+	SatedUntil int  `json:"satedUntil,omitempty"`
+	// Alert is what a hostile creature is up to: AlertSpotted (it has seen
+	// a player and goes for them), AlertSearching (it lost them and looks
+	// where it saw them last) or "" (it minds its own business).
+	Alert string `json:"alert,omitempty"`
 }
+
+// Alerts of a hostile creature.
+const (
+	AlertSpotted   = "vu"
+	AlertSearching = "cherche"
+)
 
 // Modes of a tamed creature.
 const (

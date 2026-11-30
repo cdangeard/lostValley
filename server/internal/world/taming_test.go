@@ -200,6 +200,7 @@ func TestOwlFollowsAndFights(t *testing.T) {
 	// A crow comes: the owl goes for it and the player gets the loot.
 	crow, _ := d.spawn("corbeau-voleur", Point{ana.Pos.X + 3, ana.Pos.Y}, false)
 	still(crow)
+	spot(d, crow, "ana")
 	ana.Bag = map[string]int{}
 	for i := 0; i < 30 && d.creatures[crow.ID] != nil; i++ {
 		d.Wait("ana", s.next())

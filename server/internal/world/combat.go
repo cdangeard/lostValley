@@ -53,6 +53,16 @@ type Creature struct {
 	Resting    bool    // tamed and worn out: home until morning
 	Fed        bool    // tamed: fed since the last morning
 	ateAt      float64 // game minute of its last meal
+	hungerBack bool    // players were told it is hungry again
+
+	// Behaviour (see ai.go).
+	Den       Point  // where it appeared: it strolls around and comes back here
+	Prey      string // the player it is after
+	Alert     string // protocol.AlertSpotted, AlertSearching or ""
+	lastSeen  Point
+	lostFor   int    // ticks since it last saw its prey
+	calmUntil int    // it gave up a chase: players are left alone until then
+	roamTo    *Point // where it is strolling to
 }
 
 // hostile reports whether c attacks players and puts them au pas.
@@ -66,9 +76,18 @@ func (d *Domain) creatureView(c *Creature) protocol.CreatureView {
 	v := protocol.CreatureView{ID: c.ID, Kind: c.Kind, X: c.Pos.X, Y: c.Pos.Y, Facing: c.Facing,
 		HP: c.HP, MaxHP: d.creatureMaxHP(c), Armor: c.Armor, Burrowed: c.Burrowed, Stunned: c.Stunned, Wave: c.Wave,
 		Peaceful: d.cdef(c).Behavior == BehaviorPeaceful, Submissive: c.Submissive, Trust: c.Trust,
-		Owner: c.Owner, Mode: c.Mode, Resting: c.Resting}
-	if d.cdef(c).Taming != nil && c.Owner == "" {
-		v.TrustMax = d.content.Taming.MaxTrust
+		Owner: c.Owner, Mode: c.Mode, Resting: c.Resting, Alert: c.Alert}
+	if c.Owner != "" {
+		v.Home = c.Home
+	}
+	if d.cdef(c).Taming != nil {
+		if c.Owner == "" {
+			v.TrustMax = d.content.Taming.MaxTrust
+		}
+		if !d.hungry(c) {
+			v.Sated = true
+			v.SatedUntil = int(c.ateAt+float64(d.content.Taming.AppetiteMins)) % minutesPerDay
+		}
 	}
 	if o := d.players[c.Owner]; o != nil {
 		v.OwnerName = o.Name
@@ -113,7 +132,7 @@ func (d *Domain) creatureAt(p Point) *Creature {
 func (d *Domain) spawn(kind string, p Point, wave bool) (*Creature, Event) {
 	def := d.content.Creatures[kind]
 	d.nextCreatureID++
-	c := &Creature{ID: d.nextCreatureID, Kind: kind, Pos: p, Facing: protocol.Down, HP: def.HP, Armor: def.Armor,
+	c := &Creature{ID: d.nextCreatureID, Kind: kind, Pos: p, Den: p, Facing: protocol.Down, HP: def.HP, Armor: def.Armor,
 		Wave: wave, Burrowed: def.Trait == TraitBurrow, readyAt: d.ct + 1 + d.rng.Intn(def.MoveTicks+1)}
 	d.creatures[c.ID] = c
 	return c, d.creatureEvent(c)
@@ -143,14 +162,18 @@ func cheb(a, b Point) int {
 
 func (d *Domain) awake(p *Player) bool { return p.Online && !p.Sleeping }
 
-// engaged reports whether p is au pas: a creature is close.
+// engaged reports whether p is au pas: a creature on the hunt is close
+// (it spotted p or someone near), or a hostile one stands right next to them.
 func (d *Domain) engaged(p *Player) bool {
 	if !d.awake(p) {
 		return false
 	}
 	r := d.content.Combat.EngageRadius
 	for _, c := range d.creatures {
-		if d.hostile(c) && cheb(c.Pos, p.Pos) <= r {
+		if !d.hostile(c) {
+			continue
+		}
+		if dist := cheb(c.Pos, p.Pos); dist <= 1 || (c.Prey != "" && dist <= r) {
 			return true
 		}
 	}
@@ -320,7 +343,6 @@ func (d *Domain) tickCombat(now time.Time) []Event {
 
 // act is one creature's turn.
 func (d *Domain) act(c *Creature) []Event {
-	def := d.cdef(c)
 	if c.Stunned {
 		c.Stunned = false
 		c.readyAt = d.ct + 1
@@ -333,64 +355,14 @@ func (d *Domain) act(c *Creature) []Event {
 		return d.petAct(c)
 	}
 	if !d.hostile(c) {
+		c.Prey, c.Alert = "", ""
 		if c.Submissive {
 			c.readyAt = d.ct + 2 // it lies low
 			return nil
 		}
-		return d.wander(c)
+		return d.roam(c)
 	}
-
-	// Who or what is it after?
-	r := d.content.Combat.EngageRadius
-	var prey *Player
-	preyRange := r
-	if c.Wave {
-		preyRange = 3 // a pest goes for the crops unless someone stands right there
-	}
-	best := math.MaxInt
-	for _, p := range d.sortedPlayers() {
-		if dist := cheb(p.Pos, c.Pos); d.awake(p) && dist <= preyRange && dist < best {
-			prey, best = p, dist
-		}
-	}
-	preyAt, found := Point{}, prey != nil
-	if found {
-		preyAt = prey.Pos
-	} else if pet := d.petNear(c.Pos, 1); pet != nil {
-		// A tamed creature standing right there gets bitten too.
-		preyAt, found = pet.Pos, true
-	}
-	if found {
-		if tiles, dir := d.attackFrom(c, preyAt); tiles != nil {
-			c.Facing = dir
-			c.Warn = tiles
-			c.warnDmg = def.Attack.Damage
-			c.Burrowed = false // it comes up to strike
-			c.readyAt = d.ct + def.Attack.Windup
-			return []Event{d.creatureEvent(c)}
-		}
-		return d.stepToward(c, adjacentGoals(preyAt))
-	}
-	if c.Wave {
-		if plot := d.nearestCrop(c); plot != nil {
-			if cheb(plot.At, c.Pos) <= 1 && (plot.At == c.Pos || plot.At.X == c.Pos.X || plot.At.Y == c.Pos.Y) {
-				return d.eat(c, plot)
-			}
-			goals := adjacentGoals(plot.At)
-			goals[plot.At] = true
-			return d.stepToward(c, goals)
-		}
-		// Nothing left to eat: go after whoever is around.
-		for _, p := range d.sortedPlayers() {
-			if dist := cheb(p.Pos, c.Pos); d.awake(p) && dist <= r && dist < best {
-				prey, best = p, dist
-			}
-		}
-		if prey != nil {
-			return d.stepToward(c, adjacentGoals(prey.Pos))
-		}
-	}
-	return d.wander(c)
+	return d.hunt(c)
 }
 
 // attackFrom returns the tiles c would hit if it attacked toward target
@@ -454,7 +426,7 @@ func (d *Domain) strikeWarned(c *Creature) []Event {
 		}
 	}
 	c.Warn = nil
-	c.Burrowed = d.cdef(c).Trait == TraitBurrow
+	c.Burrowed = d.cdef(c).Trait == TraitBurrow && c.Owner == ""
 	c.readyAt = d.ct + 1
 	return append(events, d.creatureEvent(c))
 }
@@ -552,106 +524,11 @@ func (d *Domain) scared(p Point) bool {
 	return false
 }
 
-// passable reports whether c may step onto t. ignoreFences finds the way a
-// creature would take if fences were not there.
-func (d *Domain) passable(c *Creature, t Point, ignoreFences bool) bool {
-	if !d.Map.InBounds(t) || d.creatureAt(t) != nil || d.occupied(t) || d.villagerAt(t) != nil {
-		return false
-	}
-	trait := d.cdef(c).Trait
-	if trait == TraitFly {
-		// Over trees, water and fences, but not through the walls of a house.
-		// Scarecrows keep wild ones away, not tamed ones.
-		return (c.Owner != "" || !d.scared(t)) && (!d.Map.Blocked(t) || d.Map.Water(t))
-	}
-	if d.Map.Blocked(t) {
-		return false
-	}
-	if r := d.resAt[t]; r != nil && r.blocks() {
-		return false
-	}
-	if b := d.bAt[t]; b != nil {
-		fence := b.Kind == BuildingFence
-		return fence && (ignoreFences || (trait == TraitBurrow && c.Burrowed))
-	}
-	return true
-}
-
-// stepToward moves c one tile along the shortest path to any goal tile. A
-// walker walled in by fences attacks the fence in its way.
-func (d *Domain) stepToward(c *Creature, goals map[Point]bool) []Event {
-	def := d.cdef(c)
-	if goals[c.Pos] {
-		c.readyAt = d.ct + 1
-		return nil
-	}
-	if step, ok := d.firstStep(c, goals, false); ok {
-		return d.moveCreature(c, step)
-	}
-	if step, ok := d.firstStep(c, goals, true); ok {
-		if b := d.bAt[step]; b != nil && b.Kind == BuildingFence {
-			c.Facing = dirTo(c.Pos, step)
-			c.Warn = []Point{step}
-			c.warnDmg = def.Attack.Damage
-			c.Burrowed = false
-			c.readyAt = d.ct + def.Attack.Windup
-			return []Event{d.creatureEvent(c)}
-		}
-		return d.moveCreature(c, step) // walk up to the fence first
-	}
-	return d.wander(c)
-}
-
 func (d *Domain) moveCreature(c *Creature, to Point) []Event {
 	c.Facing = dirTo(c.Pos, to)
 	c.Pos = to
 	c.readyAt = d.ct + d.cdef(c).MoveTicks
 	return []Event{d.creatureEvent(c)}
-}
-
-// firstStep is a breadth-first search from c to the nearest goal.
-func (d *Domain) firstStep(c *Creature, goals map[Point]bool, ignoreFences bool) (Point, bool) {
-	type node struct{ at, first Point }
-	seen := map[Point]bool{c.Pos: true}
-	queue := []node{}
-	for _, dir := range []string{protocol.Up, protocol.Down, protocol.Left, protocol.Right} {
-		t := c.Pos.Step(dir)
-		if d.passable(c, t, ignoreFences) {
-			seen[t] = true
-			queue = append(queue, node{t, t})
-		}
-	}
-	for len(queue) > 0 && len(seen) < 4000 {
-		n := queue[0]
-		queue = queue[1:]
-		if goals[n.at] {
-			return n.first, true
-		}
-		for _, dir := range []string{protocol.Up, protocol.Down, protocol.Left, protocol.Right} {
-			t := n.at.Step(dir)
-			if !seen[t] && d.passable(c, t, ignoreFences) {
-				seen[t] = true
-				queue = append(queue, node{t, n.first})
-			}
-		}
-	}
-	return Point{}, false
-}
-
-// wander is what a creature does with nothing to chase: now and then a step,
-// staying in the forest edge when it lives there.
-func (d *Domain) wander(c *Creature) []Event {
-	c.readyAt = d.ct + d.cdef(c).MoveTicks + 1
-	if d.rng.Float64() > 0.35 {
-		return nil
-	}
-	dirs := []string{protocol.Up, protocol.Down, protocol.Left, protocol.Right}
-	dir := dirs[d.rng.Intn(4)]
-	t := c.Pos.Step(dir)
-	if !d.passable(c, t, false) || (!c.Wave && !d.Map.Edge(t) && d.Map.Edge(c.Pos)) {
-		return nil
-	}
-	return d.moveCreature(c, t)
 }
 
 // ---------- what players do to creatures ----------
@@ -703,6 +580,7 @@ func (d *Domain) strikeCreature(p *Player, c *Creature, tool string, a *ToolAtta
 	}
 	dmg = max(0, dmg-armor)
 	c.HP -= dmg
+	d.provoked(c, p)
 	events := []Event{{Msg: protocol.Hit{T: protocol.TypeHit, Target: protocol.HitCreature, ID: strconv.Itoa(c.ID), X: c.Pos.X, Y: c.Pos.Y, Amount: dmg}}}
 	if c.HP <= 0 {
 		events = append(events, d.loot(p, def)...)

@@ -168,7 +168,7 @@ func (d *Domain) feedWild(p *Player, c *Creature, item string) Result {
 		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeFull, c.Kind)}}
 	}
 	p.Bag[item]--
-	c.ateAt = d.minutes
+	c.ateAt, c.hungerBack = d.minutes, false
 	gain := tm.Diet[item] * (100 + p.mod(ModTrust)) / 100
 	c.Trust = min(maxTrust, c.Trust+gain)
 	events := []Event{d.bagEvent(p), d.creatureEvent(c)}
@@ -189,6 +189,7 @@ func (d *Domain) bond(p *Player, c *Creature) Result {
 	}
 	c.Owner, c.Home, c.Fauna, c.Submissive, c.Trust = p.ID, home.ID, false, false, 0
 	c.Warn, c.Burrowed, c.Stunned = nil, false, false
+	c.Prey, c.Alert, c.roamTo = "", "", nil
 	c.HP = d.creatureMaxHP(c)
 	c.Mode = protocol.ModeHome
 	if tm.Role == RoleCompanion && len(d.followers(p)) < d.followerMax(p) {
@@ -209,7 +210,7 @@ func (d *Domain) feedPet(p *Player, c *Creature, item string) Result {
 		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeFull, c.Kind)}}
 	}
 	p.Bag[item]--
-	c.ateAt = d.minutes
+	c.ateAt, c.hungerBack = d.minutes, false
 	c.Fed = true
 	c.HP = min(d.creatureMaxHP(c), c.HP+2)
 	events := []Event{d.bagEvent(p), d.creatureEvent(c), notice(p.ID, protocol.NoticeFed, c.Kind)}
@@ -248,14 +249,16 @@ func (d *Domain) afterHit(p *Player, c *Creature, dmg int) []Event {
 	if tm.Submission > 0 && !c.Submissive && c.HP <= int(math.Ceil(float64(d.creatureMaxHP(c))*tm.Submission)) {
 		c.Submissive = true
 		c.Warn = nil
+		c.Prey, c.Alert = "", ""
 		return []Event{notice(p.ID, protocol.NoticeSubdued, c.Kind)}
 	}
 	return nil
 }
 
-// swapWithPet lets a player walk through their own creature: they trade places.
+// swapWithPet lets a player walk through a tamed creature: they trade
+// places, so a companion never stands in the way.
 func (d *Domain) swapWithPet(p *Player, pet *Creature) bool {
-	if pet.Owner != p.ID {
+	if pet.Owner == "" {
 		return false
 	}
 	target := pet.Pos
@@ -265,6 +268,61 @@ func (d *Domain) swapWithPet(p *Player, pet *Creature) bool {
 	pet.Pos, p.Pos = p.Pos, target
 	pet.Facing = dirTo(target, pet.Pos)
 	return true
+}
+
+// followSpots are where a follower likes to be: next to its player, but
+// never in the three tiles ahead of them, where they are about to walk.
+func followSpots(o *Player) map[Point]bool {
+	ahead := o.Pos.Step(o.Facing)
+	l, r := sideDirs(o.Facing)
+	spots := map[Point]bool{}
+	for y := o.Pos.Y - 1; y <= o.Pos.Y+1; y++ {
+		for x := o.Pos.X - 1; x <= o.Pos.X+1; x++ {
+			t := Point{x, y}
+			if t != o.Pos && t != ahead && t != ahead.Step(l) && t != ahead.Step(r) {
+				spots[t] = true
+			}
+		}
+	}
+	return spots
+}
+
+// behind is the tile at p's back.
+func behind(o *Player) Point {
+	switch o.Facing {
+	case protocol.Up:
+		return o.Pos.Step(protocol.Down)
+	case protocol.Down:
+		return o.Pos.Step(protocol.Up)
+	case protocol.Left:
+		return o.Pos.Step(protocol.Right)
+	}
+	return o.Pos.Step(protocol.Left)
+}
+
+// followDistance: past it, a follower that fell behind catches up off screen.
+const followDistance = 8
+
+// petsTrail is followers keeping up with their player's step outside
+// combat: they walk behind at once, instead of waiting for their turn.
+func (d *Domain) petsTrail(p *Player) []Event {
+	var events []Event
+	for _, c := range d.followers(p) {
+		if c.Resting || len(c.Warn) > 0 || d.foeNear(p.Pos, d.content.Taming.FollowerRadius) != nil {
+			continue
+		}
+		dist := cheb(c.Pos, p.Pos)
+		switch {
+		case dist > followDistance:
+			d.teleport(c, behind(p))
+			events = append(events, d.creatureEvent(c))
+		case dist > 2:
+			if step, reached, ok := d.pathStep(c, followSpots(p), false); ok && reached {
+				events = append(events, d.moveCreature(c, step)...)
+			}
+		}
+	}
+	return events
 }
 
 // ---------- tamed creatures ----------
@@ -357,11 +415,11 @@ func (d *Domain) petAct(c *Creature) []Event {
 	if following {
 		dist := cheb(c.Pos, o.Pos)
 		switch {
-		case dist > 6:
-			d.teleport(c, o.Pos)
+		case dist > followDistance:
+			d.teleport(c, behind(o))
 			return []Event{d.creatureEvent(c)}
-		case dist > 1:
-			return d.petStep(c, adjacentGoals(o.Pos), o.Pos)
+		case dist > 2:
+			return d.petStep(c, followSpots(o), behind(o))
 		}
 		c.readyAt = d.ct + 1
 		return nil
@@ -387,7 +445,7 @@ func (d *Domain) petAct(c *Creature) []Event {
 // petStep walks c toward a goal; with no way through (fences…), it finds its
 // way around off screen.
 func (d *Domain) petStep(c *Creature, goals map[Point]bool, near Point) []Event {
-	if step, ok := d.firstStep(c, goals, false); ok {
+	if step, reached, ok := d.pathStep(c, goals, false); ok && reached {
 		return d.moveCreature(c, step)
 	}
 	d.teleport(c, near)
@@ -611,4 +669,16 @@ func (d *Domain) occupiedByOther(c *Creature) bool {
 		}
 	}
 	return false
+}
+
+// hungerBack tells players when a creature that ate is hungry again.
+func (d *Domain) hungerBack() []Event {
+	var events []Event
+	for _, c := range d.sortedCreatures() {
+		if c.ateAt > 0 && !c.hungerBack && d.hungry(c) {
+			c.hungerBack = true
+			events = append(events, d.creatureEvent(c))
+		}
+	}
+	return events
 }

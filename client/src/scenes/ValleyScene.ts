@@ -26,6 +26,7 @@ import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
 import { F_STELE, natureFrame, nodeBlocks } from '../nature';
 import type { Constellation } from '../talents';
+import { dietLines, mealsLeft, submitBelow, tamable, tamingCard } from '../taming';
 
 const TILE = 16;
 // Must match the names in the Tiled map (see server/internal/world/tiled.go).
@@ -147,6 +148,7 @@ interface CreatureSprite {
   warn: Phaser.GameObjects.Rectangle[];
   tag: Phaser.GameObjects.Image; // a little heart over a tamed creature
   glow?: Phaser.GameObjects.Image; // the owl's lantern at night
+  alert: Phaser.GameObjects.Text; // "!" when it spotted someone, "?" when it lost them
 }
 
 /** A creature that attacks: tamed, peaceful and subdued ones do not. */
@@ -188,6 +190,7 @@ export class ValleyScene extends Phaser.Scene {
   private resources = new Map<number, { view: ResourceView; sprite: Phaser.GameObjects.Sprite }>();
   private plots = new Map<string, PlotSprite>();
   private creatures = new Map<number, CreatureSprite>();
+  private bag: Record<string, number> = {};
   private buildings = new Map<number, BuildingSprite>();
   private claim = '';
   private claimLayer!: Phaser.GameObjects.Graphics;
@@ -439,6 +442,7 @@ export class ValleyScene extends Phaser.Scene {
       }
     }
     this.updateTarget(time);
+    this.updateTamingCard();
     this.updateGhost();
     this.updateSky();
     this.updateGlows();
@@ -569,7 +573,8 @@ export class ValleyScene extends Phaser.Scene {
     for (const b of this.buildings.values()) {
       if (x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h) return false;
     }
-    for (const c of this.creatures.values()) if (c.view.x === x && c.view.y === y) return false;
+    // A tamed creature is no obstacle: the server swaps places with it.
+    for (const c of this.creatures.values()) if (c.view.x === x && c.view.y === y && !c.view.owner) return false;
     for (const v of this.villagers.values()) if (v.view.x === x && v.view.y === y) return false;
     return true;
   }
@@ -599,14 +604,17 @@ export class ValleyScene extends Phaser.Scene {
 
   /** What stands on a tile, as far as the client knows. */
   private tileInfo(x: number, y: number): TileInfo {
-    const info: TileInfo = {};
+    const info: TileInfo = { bag: this.bag };
     const r = this.resourceOn(x, y);
     if (r) info.resource = { kind: r.kind, stage: r.stage, depleted: r.depleted };
     info.stele = this.steles.has(`${x},${y}`);
     const plot = this.plots.get(`${x},${y}`);
     if (plot) info.plot = plot.view;
     for (const c of this.creatures.values()) {
-      if (c.view.x === x && c.view.y === y) info.creature = { kind: c.view.kind, hostile: hostile(c.view), mine: c.view.owner === this.me };
+      if (c.view.x === x && c.view.y === y) {
+        const v = c.view;
+        info.creature = { kind: v.kind, hostile: hostile(v), mine: v.owner === this.me, owned: !!v.owner, submissive: v.submissive, sated: v.sated, mode: v.mode };
+      }
     }
     for (const v of this.villagers.values()) {
       if (v.view.x === x && v.view.y === y) info.villager = this.content.villageois?.[v.view.id]?.nom ?? v.view.id;
@@ -807,6 +815,7 @@ export class ValleyScene extends Phaser.Scene {
         this.clock.set(msg.clock, this.time.now);
         this.hud.setTools(msg.tools);
         this.hud.setInventory(msg.inventory ?? {});
+        this.bag = msg.inventory ?? {};
         this.tools = msg.tools;
         this.village.setBag(msg.inventory ?? {}, msg.tools);
         this.cook.setBag(msg.inventory ?? {});
@@ -843,6 +852,7 @@ export class ValleyScene extends Phaser.Scene {
         break;
       case 'inventory':
         this.hud.setInventory(msg.items);
+        this.bag = msg.items;
         this.village.setBag(msg.items, this.tools);
         this.cook.setBag(msg.items);
         this.keepSelection();
@@ -973,11 +983,21 @@ export class ValleyScene extends Phaser.Scene {
     switch (msg.code) {
       case 'level_up':
         return `Niveau ${msg.arg} ! Un point de talent à placer (T).`;
-      case 'fed':
-        return `${creature} mange dans ta main. Sa confiance grandit.`;
+      case 'fed': {
+        const c = this.facedCreature();
+        if (c) this.hearts(c.sprite.x, c.sprite.y, 3);
+        if (c?.view.trustMax) {
+          const left = mealsLeft(c.view, dietLines(c.view.kind, { bag: this.bag, selected: this.selected, content: this.content }));
+          return `${creature} mange dans ta main. Confiance ${c.view.trust ?? 0}/${c.view.trustMax}${left ? ` : encore ${left} repas` : ''}.`;
+        }
+        return `${creature} mange dans ta main.`;
+      }
       case 'not_hungry':
-        return `${creature} n'a plus faim pour l'instant. Reviens dans une heure.`;
-      case 'tamed':
+        return `${creature} n'a plus faim pour l'instant. Reviens dans une heure de jeu.`;
+      case 'tamed': {
+        const c = this.facedCreature();
+        if (c) this.hearts(c.sprite.x, c.sprite.y, 9);
+      }
         return `${creature} t'a adopté ! E face à elle : te suivre ou rester.`;
       case 'needs_habitat': {
         const b = this.content.batiments[msg.arg ?? '']?.nom ?? msg.arg;
@@ -1082,7 +1102,11 @@ export class ValleyScene extends Phaser.Scene {
       const sprite = this.add.sprite(x, y, 'entities', frames[0]).setAlpha(0);
       this.tweens.add({ targets: sprite, alpha: 1, duration: 300 });
       const tag = this.add.image(x, y - 9, 'heart').setOrigin(0.5, 1).setDepth(3e6).setVisible(false);
-      c = { view, sprite, bar: this.add.graphics().setDepth(3e6), warn: [], tag };
+      const alert = this.add
+        .text(x, y - 9, '', { fontFamily: LABEL_FONT, fontSize: '12px', color: '#ffd23f', stroke: '#2a1a0e', strokeThickness: 3, resolution: 4 })
+        .setOrigin(0.5, 1)
+        .setDepth(3e6 + 1);
+      c = { view, sprite, bar: this.add.graphics().setDepth(3e6), warn: [], tag, alert };
       if (view.kind === 'hibou-lanterne') {
         c.glow = this.add.image(x, y, 'glow').setDepth(2e6 + 0.5).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
       }
@@ -1093,7 +1117,9 @@ export class ValleyScene extends Phaser.Scene {
       if (far) c.sprite.setPosition(x, y);
       else this.tweens.add({ targets: c.sprite, x, y, duration: STEP_MS, ease: 'Linear' });
     }
+    const was = c.view.alert;
     c.view = view;
+    this.showAlert(c, was);
     c.sprite
       .setFrame(view.burrowed || view.submissive ? frames[1] : frames[0])
       .setFlipX(view.facing === 'left')
@@ -1103,13 +1129,19 @@ export class ValleyScene extends Phaser.Scene {
     // Health bar once hurt, and the trust gauge of a wild creature being won over.
     c.bar.clear();
     const w = 12;
-    if (view.hp < view.maxHp) {
+    // A creature that must give in first shows its health, with a notch where it does.
+    const below = view.owner || view.submissive ? 0 : submitBelow(view, this.content);
+    if (view.hp < view.maxHp || below > 0) {
       c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(x - w / 2, y - 10, w, 2);
       c.bar.fillStyle(view.owner ? 0x8cc063 : 0xd2564a, 1).fillRect(x - w / 2, y - 10, (w * view.hp) / view.maxHp, 2);
+      if (below > 0) c.bar.fillStyle(0xfff4d6, 1).fillRect(x - w / 2 + Math.round((w * below) / view.maxHp), y - 11, 1, 4);
     }
-    if (view.trustMax && (view.trust ?? 0) > 0) {
-      c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(x - w / 2, y + 8, w, 2);
-      c.bar.fillStyle(0xf3a6b0, 1).fillRect(x - w / 2, y + 8, (w * (view.trust ?? 0)) / view.trustMax, 2);
+    // A wild creature that can be won over always shows its trust, with a little heart.
+    if (view.trustMax) {
+      const t = (view.trust ?? 0) / view.trustMax;
+      c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(x - w / 2 + 2, y + 8, w, 3);
+      c.bar.fillStyle(0xf3a6b0, 1).fillRect(x - w / 2 + 2, y + 8, Math.round(w * t), 3);
+      c.bar.fillStyle(t > 0 ? 0xf06d8a : 0x8a6a6a, 1).fillRect(x - w / 2 - 3, y + 8, 2, 2).fillRect(x - w / 2 - 1, y + 8, 2, 2).fillRect(x - w / 2 - 2, y + 9, 2, 2);
     }
     c.tag
       .setVisible(!!view.owner)
@@ -1127,12 +1159,86 @@ export class ValleyScene extends Phaser.Scene {
     });
   }
 
+  /** "!" pops up when a creature spots someone, "?" while it looks for them. */
+  private showAlert(c: CreatureSprite, was: string | undefined): void {
+    const now = c.view.alert;
+    const text = now === 'vu' ? '!' : now === 'cherche' ? '?' : '';
+    c.alert.setText(text).setColor(now === 'vu' ? '#ff6a4d' : '#ffd23f');
+    if (now && now !== was) {
+      this.tweens.killTweensOf(c.alert);
+      c.alert.setScale(0.2).setAlpha(1);
+      this.tweens.add({ targets: c.alert, scale: 1, duration: 220, ease: 'Back.Out' });
+    }
+  }
+
+  /** Little hearts rising from a creature that was fed (many when it is tamed). */
+  private hearts(x: number, y: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const h = this.add.image(x + (Math.random() * 10 - 5), y - 4, 'heart').setDepth(3e6 + 2).setTint(0xf06d8a);
+      this.tweens.add({
+        targets: h,
+        y: y - 18 - Math.random() * 10,
+        x: h.x + (Math.random() * 8 - 4),
+        alpha: 0,
+        delay: i * 90,
+        duration: 900,
+        ease: 'Sine.Out',
+        onComplete: () => h.destroy(),
+      });
+    }
+  }
+
+  /** The creature on the tile the player faces, if any. */
+  private facedCreature(): CreatureSprite | undefined {
+    const me = this.players.get(this.me);
+    const facing = this.facing();
+    if (!me || !facing) return undefined;
+    const base = this.pending ?? me.view;
+    const tx = base.x + DIR_STEP[facing][0];
+    const ty = base.y + DIR_STEP[facing][1];
+    for (const c of this.creatures.values()) if (c.view.x === tx && c.view.y === ty) return c;
+    return undefined;
+  }
+
+  /** The creature the taming card is about: the one faced, else a tamable one close by. */
+  private cardCreature(): CreatureSprite | undefined {
+    const faced = this.facedCreature();
+    if (faced && tamable(faced.view.kind, this.content)) return faced;
+    const me = this.players.get(this.me);
+    if (!me) return undefined;
+    let best: CreatureSprite | undefined;
+    let bestD = 3;
+    for (const c of this.creatures.values()) {
+      if (!tamable(c.view.kind, this.content) || (c.view.owner && c.view.owner !== this.me && !c.view.trustMax)) continue;
+      if (c.view.owner === this.me) continue; // your own: only when you face it
+      const d = Math.max(Math.abs(c.view.x - me.view.x), Math.abs(c.view.y - me.view.y));
+      if (d < bestD) [best, bestD] = [c, d];
+    }
+    return best;
+  }
+
+  private updateTamingCard(): void {
+    const c = this.cardCreature();
+    const card = c
+      ? tamingCard(c.view, {
+          me: this.me,
+          bag: this.bag,
+          selected: this.selected,
+          content: this.content,
+          buildings: [...this.buildings.values()].map((b) => b.view),
+          creatures: [...this.creatures.values()].map((x) => x.view),
+        })
+      : null;
+    this.hud.setTamingCard(card);
+  }
+
   private removeCreature(id: number, killed: boolean): void {
     const c = this.creatures.get(id);
     if (!c) return;
     this.creatures.delete(id);
     c.bar.destroy();
     c.tag.destroy();
+    c.alert.destroy();
     c.glow?.destroy();
     c.warn.forEach((r) => r.destroy());
     this.tweens.killTweensOf(c.sprite);
@@ -1486,6 +1592,7 @@ export class ValleyScene extends Phaser.Scene {
     for (const c of this.creatures.values()) {
       if (c.glow) c.glow.setPosition(c.sprite.x, c.sprite.y).setAlpha(Math.min(1, dark * 1.6));
       if (c.tag.visible) c.tag.setPosition(c.sprite.x, c.sprite.y - (c.view.hp < c.view.maxHp ? 11 : 8));
+      if (c.alert.text) c.alert.setPosition(c.sprite.x, c.sprite.y - 10);
     }
   }
 

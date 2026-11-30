@@ -10,6 +10,7 @@ export interface Content {
   romance?: RomanceRules;
   cuisine?: Record<string, DishDef>;
   nature?: Record<string, NatureDef>;
+  apprivoisement?: { confianceMax: number; appetitMinutes: number };
 }
 
 /** A wild species: trees, rocks, grasses, bushes… (world.NatureDef). */

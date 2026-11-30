@@ -342,7 +342,11 @@ func (d *Domain) Move(id, dir string, now time.Time) Result {
 	}
 	p.Facing = dir
 	p.Pos = target
-	return d.afterAction(p, d.content.Combat.MoveTicks, now, MoveCooldown, []Event{d.playerEvent(p)})
+	events := []Event{d.playerEvent(p)}
+	if !d.engaged(p) {
+		events = append(events, d.petsTrail(p)...)
+	}
+	return d.afterAction(p, d.content.Combat.MoveTicks, now, MoveCooldown, events)
 }
 
 // FaceCooldown is how soon a player may act again after turning in place:
@@ -689,6 +693,7 @@ func (d *Domain) Tick(now time.Time) []Event {
 		events = append(events, d.wanderVillagers()...)
 	}
 	events = append(events, d.faunaClock()...)
+	events = append(events, d.hungerBack()...)
 	if wave := d.maybeWave(); len(wave) > 0 {
 		events = append(events, wave...)
 		events = append(events, d.turnEvents()...)
