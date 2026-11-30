@@ -8,6 +8,7 @@ import { levelProgress } from './talents';
 
 const ITEM_ORDER = [
   'bois', 'pierre', 'fibre', 'navet', 'ble', 'feve', 'carotte', 'pomme-de-terre', 'tomate', 'fraise', 'citrouille',
+  'baies', 'champignon', 'fleur-des-pres',
   'navet-lune', 'ble-ambre', 'feve-ronce', 'ration',
   'lait-de-chevre', 'dent-de-rongeur', 'plume-noire', 'epine', 'eclat-de-carapace',
 ];

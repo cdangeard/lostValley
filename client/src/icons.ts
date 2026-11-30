@@ -33,6 +33,9 @@ const PALETTE: Record<string, string> = {
   L: '#7c8fd6', // moon turnip top
   a: '#f0a040', // amber
   v: '#8bbd5a', // green soup
+  u: '#5a3fa8', // berry
+  U: '#9a84e0', // light berry
+  e: '#c0473a', // mushroom cap
 };
 
 const MAPS: Record<string, string[]> = {
@@ -423,6 +426,57 @@ MAPS['veloute-de-citrouille'] = bowl('O', 'c');
 MAPS['soupe-de-lune'] = bowl('l', 'L');
 MAPS['chili-de-ronces'] = bowl('t', 'p');
 
+// Gathered in the wild.
+MAPS.baies = [
+  '....g.....',
+  '...gGg....',
+  '..kkgkk...',
+  '.kUukUuk..',
+  '.kuukuuk..',
+  'kUukkUuk..',
+  'kuukkuuk..',
+  '.kk..kk...',
+];
+MAPS.champignon = [
+  '..kkkkk...',
+  '.keeceek..',
+  'keceeeeck.',
+  'kkkkkkkkk.',
+  '...kck....',
+  '...kck....',
+  '..kccck...',
+  '..kkkkk...',
+];
+MAPS['fleur-des-pres'] = [
+  '.kk.kk....',
+  'kYYkppk...',
+  'kYyYkpk...',
+  '.kkgkk....',
+  '...gk.....',
+  '.kGgk.....',
+  '..kgk.....',
+  '...g......',
+];
+MAPS['confiture-de-baies'] = [
+  '..kkkkk...',
+  '..kcpck...',
+  '.kkkkkkk..',
+  '.kUuuuUk..',
+  '.kuccuuk..',
+  '.kuuuuUk..',
+  '.kuuuuuk..',
+  '..kkkkk...',
+];
+MAPS['tourte-forestiere'] = [
+  '...e.e......',
+  '..kkkkkkk...',
+  '.kWWnWWnWk..',
+  'kWnWWWWWnWk.',
+  'kwwwwwwwwwk.',
+  '.kWWWWWWWk..',
+  '..kkkkkkk...',
+];
+
 export function hasIcon(name: string): boolean {
   return name in MAPS;
 }
@@ -433,7 +487,7 @@ const SPRITE_FRAMES: Record<string, number> = {
   ysolde: 50,
   pimprenelle: 51,
 };
-const SHEET_FRAMES = 58;
+const SHEET_FRAMES = 81; // frames in entities.png
 
 /**
  * HTML for an item's icon at `px` pixels: a drawn icon, a frame of the

@@ -71,15 +71,20 @@ type PlotState struct {
 	DryDays int    `json:"dryDays,omitempty"`
 }
 
-// ResourceState is a saved resource node; untouched nodes are not saved.
+// ResourceState is a saved resource node. Untouched map nodes are not
+// saved; nodes the valley grew by itself always are.
 type ResourceState struct {
-	ID       int       `json:"id"`
-	Kind     string    `json:"kind"`
-	X        int       `json:"x"`
-	Y        int       `json:"y"`
-	Hits     int       `json:"hits"`
-	Depleted bool      `json:"depleted,omitempty"`
-	Removed  bool      `json:"removed,omitempty"`
+	ID       int     `json:"id"`
+	Kind     string  `json:"kind"`
+	X        int     `json:"x"`
+	Y        int     `json:"y"`
+	Hits     int     `json:"hits"`
+	Stage    *int    `json:"stage,omitempty"` // nil in old saves: grown
+	Depleted bool    `json:"depleted,omitempty"`
+	Removed  bool    `json:"removed,omitempty"`
+	GrowAt   float64 `json:"growAt,omitempty"` // game minute of the next change
+	// RegrowAt is the real time a depleted node came back, before regrowth
+	// counted in game hours. Only read from old saves.
 	RegrowAt time.Time `json:"regrowAt,omitempty"`
 }
 
@@ -126,9 +131,13 @@ func (d *Domain) Snapshot(now time.Time) (*Snapshot, []Event) {
 			Growth: p.Growth, Watered: p.Watered, Neglect: p.Neglect, Sower: p.Sower, DryDays: p.DryDays})
 	}
 	for _, r := range d.resources {
-		if r.Depleted || r.Removed || r.Hits != r.def().Hits {
+		if r.Wild() && r.Removed {
+			continue
+		}
+		if r.Wild() || r.Depleted || r.Removed || r.Hits != r.def.Hits || r.Stage != r.start {
+			stage := r.Stage
 			s.Domain.Resources = append(s.Domain.Resources, ResourceState{ID: r.ID, Kind: r.Kind, X: r.At.X, Y: r.At.Y,
-				Hits: r.Hits, Depleted: r.Depleted, Removed: r.Removed, RegrowAt: r.RegrowAt})
+				Hits: r.Hits, Stage: &stage, Depleted: r.Depleted, Removed: r.Removed, GrowAt: r.GrowAt})
 		}
 	}
 	for _, p := range d.sortedPlayers() {
@@ -165,17 +174,7 @@ func (d *Domain) Restore(s *Snapshot) {
 		d.plots[at] = &Plot{At: at, State: ps.State, Crop: ps.Crop, Growth: ps.Growth, Watered: ps.Watered, Neglect: ps.Neglect,
 			Sower: ps.Sower, DryDays: ps.DryDays}
 	}
-	for _, rs := range ds.Resources {
-		r := d.resAt[Point{rs.X, rs.Y}]
-		if r == nil || r.ID != rs.ID || r.Kind != rs.Kind {
-			continue // the map changed
-		}
-		r.Hits, r.Depleted, r.RegrowAt = rs.Hits, rs.Depleted, rs.RegrowAt
-		if rs.Removed {
-			r.Removed = true
-			delete(d.resAt, r.At)
-		}
-	}
+	d.restoreResources(ds.Resources, s.SavedAt)
 	d.restoreClaim(ds.Claim)
 	d.lastWaveDay = ds.WaveDay
 	for k, v := range ds.Chest {
@@ -252,6 +251,45 @@ func (d *Domain) Restore(s *Snapshot) {
 	}
 	d.restorePets(ds.Pets)
 	d.restoreVillagers(ds.Villagers)
+}
+
+func (d *Domain) restoreResources(saved []ResourceState, savedAt time.Time) {
+	for _, rs := range saved {
+		def := d.content.Nature[rs.Kind]
+		if def == nil {
+			continue // the species is gone from the content
+		}
+		at := Point{rs.X, rs.Y}
+		stage := def.Mature()
+		if rs.Stage != nil {
+			stage = min(max(*rs.Stage, 0), def.Mature())
+		}
+		var r *ResourceNode
+		if rs.ID >= FirstWildID {
+			if rs.Removed || d.resAt[at] != nil || d.plots[at] != nil || !d.Map.InBounds(at) || d.Map.Blocked(at) {
+				continue
+			}
+			r = d.newNode(rs.ID, rs.Kind, at, stage)
+			d.addNode(r)
+			d.nextWildID = max(d.nextWildID, rs.ID+1)
+		} else {
+			r = d.resAt[at]
+			if r == nil || r.ID != rs.ID || r.Kind != rs.Kind {
+				continue // the map changed
+			}
+		}
+		r.Hits, r.Stage, r.Depleted, r.GrowAt = rs.Hits, stage, rs.Depleted, rs.GrowAt
+		if r.GrowAt == 0 {
+			d.schedule(r, d.minutes) // an old save: regrowth counted in real time
+			if r.Depleted && !rs.RegrowAt.IsZero() && !rs.RegrowAt.After(savedAt) {
+				r.GrowAt = d.minutes
+			}
+		}
+		if rs.Removed {
+			r.Removed = true
+			delete(d.resAt, r.At)
+		}
+	}
 }
 
 func validPlot(ps PlotState, c *Content) bool {

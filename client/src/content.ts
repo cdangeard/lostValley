@@ -9,6 +9,19 @@ export interface Content {
   villageois?: Record<string, VillagerDef>;
   romance?: RomanceRules;
   cuisine?: Record<string, DishDef>;
+  nature?: Record<string, NatureDef>;
+}
+
+/** A wild species: trees, rocks, grasses, bushes… (world.NatureDef). */
+export interface NatureDef {
+  nom: string;
+  outil: string; // '' = picked by hand
+  objet: string;
+  souche?: boolean;
+  disparait?: boolean;
+  stades: number[]; // game hours of each young stage
+  bloqueDes: number;
+  arracher?: string;
 }
 
 /** A dish cooked at the pot: eating it heals, gives energy and a bonus until morning. */

@@ -1,6 +1,6 @@
 // Mirror of server/internal/protocol/messages.go. Change both together.
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -33,10 +33,11 @@ export interface PlayerView { id: string; name: string; x: number; y: number; fa
 
 export interface ResourceView {
   id: number;
-  kind: string; // arbre | rocher | herbes
+  kind: string; // a species of contenu.json "nature"
   x: number;
   y: number;
   hits: number;
+  stage: number; // 0 = seedling … grown
   depleted: boolean;
   removed?: boolean; // uprooted for good
 }
@@ -203,7 +204,8 @@ export type NoticeCode =
   | 'crafted'
   | 'cooking' // facing the pot: open the recipe book
   | 'cooked' // arg: the dish
-  | 'ate'; // arg: the dish
+  | 'ate' // arg: the dish
+  | 'lore'; // arg: what is carved on the stele
 export interface NoticeMsg { t: 'notice'; code: NoticeCode; arg?: string }
 export interface ProgressMsg { t: 'progress'; progress: ProgressView }
 export interface CreatureMsg { t: 'creature'; creature: CreatureView }

@@ -8,9 +8,9 @@ const tools = ['houe', 'arrosoir', 'faux', 'hache', 'pioche'];
 
 describe('target hint', () => {
   it('names the right tool for a resource', () => {
-    expect(hint({ resource: { kind: 'arbre', depleted: false } }, 'hache', tools, content)).toEqual({ verb: 'Couper', tone: 'work' });
-    expect(hint({ resource: { kind: 'arbre', depleted: false } }, 'houe', tools, content).tone).toBe('blocked');
-    expect(hint({ resource: { kind: 'arbre', depleted: true } }, 'pioche', tools, content).verb).toBe('Dessoucher');
+    expect(hint({ resource: { kind: 'arbre', stage: 3, depleted: false } }, 'hache', tools, content)).toEqual({ verb: 'Couper', tone: 'work' });
+    expect(hint({ resource: { kind: 'arbre', stage: 3, depleted: false } }, 'houe', tools, content).tone).toBe('blocked');
+    expect(hint({ resource: { kind: 'arbre', stage: 3, depleted: true } }, 'pioche', tools, content).verb).toBe('Dessoucher');
   });
 
   it('follows the farming cycle', () => {
@@ -38,5 +38,26 @@ describe('cooking hints', () => {
   it('cooks at the pot and eats dishes anywhere', () => {
     expect(hint({ building: 'marmite' }, 'soupe-de-navet', tools, content)).toEqual({ verb: 'Cuisiner', tone: 'home' });
     expect(hint({ bed: true }, 'soupe-de-navet', tools, content).verb).toBe('Manger');
+  });
+});
+
+describe('wild nature hints', () => {
+  it('picks berries by hand, whatever is held', () => {
+    const bush = { kind: 'buisson-baies', stage: 2, depleted: false };
+    expect(hint({ resource: bush }, 'hache', tools, content)).toEqual({ verb: 'Cueillir', tone: 'harvest' });
+    expect(hint({ resource: bush }, '', tools, content).verb).toBe('Cueillir');
+    expect(hint({ resource: { ...bush, depleted: true } }, 'hache', tools, content).verb).toBe('Arracher');
+    expect(hint({ resource: { ...bush, depleted: true } }, 'pioche', tools, content).verb).toBe('Dessoucher');
+  });
+
+  it('pulls young plants out', () => {
+    expect(hint({ resource: { kind: 'arbre', stage: 0, depleted: false } }, 'faux', tools, content).verb).toBe('Arracher la pousse');
+    expect(hint({ resource: { kind: 'arbre', stage: 2, depleted: false } }, 'hache', tools, content).verb).toBe('Arracher la pousse');
+    expect(hint({ resource: { kind: 'arbre', stage: 2, depleted: false } }, 'faux', tools, content).tone).toBe('blocked');
+    expect(hint({ resource: { kind: 'sapin', stage: 3, depleted: false } }, 'hache', tools, content).verb).toBe('Couper');
+  });
+
+  it('reads old stones', () => {
+    expect(hint({ stele: true }, 'houe', tools, content)).toEqual({ verb: 'Lire la stèle', tone: 'home' });
   });
 });

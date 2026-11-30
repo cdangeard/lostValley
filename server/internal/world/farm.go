@@ -78,6 +78,8 @@ func (d *Domain) morning(now time.Time, fainted bool) []Event {
 	}
 
 	events := []Event{d.clockEvent(), {Msg: protocol.Plots{T: protocol.TypePlots, Plots: d.plotViews()}}}
+	events = append(events, d.growNature()...)
+	events = append(events, d.spreadNature()...)
 	events = append(events, d.dawn()...)
 	events = append(events, d.petsMorning()...)
 	events = append(events, d.villagersMorning()...)

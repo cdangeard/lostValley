@@ -885,6 +885,18 @@ func (d *Domain) maybeWave() []Event {
 		species = w.EarlySpecies
 	}
 	tiles := d.edgeTiles()
+	if r := w.Radius; r > 0 {
+		// The valley is wide: the pests come from the woods near the house.
+		near := tiles[:0:0]
+		for _, t := range tiles {
+			if cheb(t, d.Map.WakeSpot()) <= r {
+				near = append(near, t)
+			}
+		}
+		if len(near) > 0 {
+			tiles = near
+		}
+	}
 	var events []Event
 	for i := 0; i < d.WaveSize() && len(tiles) > 0; i++ {
 		j := d.rng.Intn(len(tiles))

@@ -1,9 +1,11 @@
 import type { Content } from './content';
+import { nodeBlocks, nodeMature, type NodeInfo } from './nature';
 import type { PlotView } from './net/protocol';
 
 /** What stands on the tile the player faces, as far as the client knows. */
 export interface TileInfo {
-  resource?: { kind: string; depleted: boolean };
+  resource?: NodeInfo;
+  stele?: boolean; // an old standing stone with something carved on it
   plot?: PlotView;
   creature?: { kind: string; hostile: boolean; mine: boolean };
   villager?: string; // display name
@@ -23,12 +25,8 @@ export interface Hint {
   tone: Tone;
 }
 
-// Which tool works each resource, and what it is called doing it.
-const RESOURCE_TOOL: Record<string, [tool: string, verb: string]> = {
-  arbre: ['hache', 'Couper'],
-  rocher: ['pioche', 'Miner'],
-  herbes: ['faux', 'Faucher'],
-};
+// What using each tool on a grown resource is called.
+const TOOL_VERB: Record<string, string> = { hache: 'Couper', pioche: 'Miner', faux: 'Faucher' };
 
 /** Whether a plot can be harvested now. */
 export function ripe(plot: PlotView | undefined): boolean {
@@ -71,6 +69,11 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
     return { verb: b, tone: 'home' };
   }
   if (ripe(t.plot)) return { verb: 'Récolter', tone: 'harvest' };
+  const r = t.resource;
+  const def = r ? content.nature?.[r.kind] : undefined;
+  // Berries, mushrooms and flowers are picked by hand, whatever is held.
+  if (r && def && def.outil === '' && nodeMature(r, content)) return { verb: 'Cueillir', tone: 'harvest' };
+  if (t.stele) return { verb: 'Lire la stèle', tone: 'home' };
 
   if (isSeed) {
     return t.plot?.state === 'labour' ? { verb: 'Semer', tone: 'work' } : { verb: '', tone: 'idle' };
@@ -79,18 +82,29 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
   if (!isTool) return { verb: '', tone: t.resource || t.plot ? 'blocked' : 'none' };
 
   if (item === 'arrosoir' && t.water) return { verb: 'Remplir', tone: 'work' };
-  const r = t.resource;
-  if (r && r.depleted && r.kind === 'arbre') {
-    return item === 'pioche' ? { verb: 'Dessoucher', tone: 'work' } : { verb: '', tone: 'blocked' };
-  }
-  if (r && !r.depleted) {
-    const [tool, verb] = RESOURCE_TOOL[r.kind] ?? ['', ''];
-    return tool === item ? { verb, tone: 'work' } : { verb: `Il faut : ${name(tool)}`, tone: 'blocked' };
+  if (r && def) {
+    const verb = TOOL_VERB[def.outil] ?? 'Récolter';
+    if (r.depleted && def.souche && item === 'pioche') return { verb: 'Dessoucher', tone: 'work' };
+    if (r.depleted && def.arracher && item === def.arracher) return { verb: 'Arracher', tone: 'work' };
+    if (!r.depleted && !nodeMature(r, content)) {
+      // Young: its own tool or its clearing tool pulls it out; the scythe cuts what is still soft.
+      const blocks = nodeBlocks(r, content);
+      if ((def.outil && item === def.outil) || item === def.arracher || (item === 'faux' && !blocks)) {
+        return { verb: 'Arracher la pousse', tone: 'work' };
+      }
+      if (blocks) {
+        const tool = def.outil || def.arracher || '';
+        return { verb: tool ? `Il faut : ${name(tool)}` : '', tone: 'blocked' };
+      }
+    } else if (!r.depleted && def.outil) {
+      return def.outil === item ? { verb, tone: 'work' } : { verb: `Il faut : ${name(def.outil)}`, tone: 'blocked' };
+    }
+    if (nodeBlocks(r, content)) return { verb: '', tone: 'blocked' };
   }
   const p = t.plot;
   switch (item) {
     case 'houe':
-      return !p && !r && t.cultivable ? { verb: 'Labourer', tone: 'work' } : { verb: '', tone: p ? 'idle' : 'none' };
+      return !p && !r && !t.stele && t.cultivable ? { verb: 'Labourer', tone: 'work' } : { verb: '', tone: p ? 'idle' : 'none' };
     case 'arrosoir':
       return p && !p.watered && (p.state === 'labour' || p.state === 'culture')
         ? { verb: 'Arroser', tone: 'work' }
