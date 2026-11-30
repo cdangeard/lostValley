@@ -18,6 +18,9 @@ func (s *steps) next() time.Time {
 // still keeps a creature from acting during a test.
 func still(c *Creature) { c.readyAt = 1 << 30 }
 
+// spot has c notice the player id, as if it had seen them on its turn.
+func spot(d *Domain, c *Creature, id string) { d.spotted(c, d.Player(id)) }
+
 func TestCreatureWarnsThenStrikes(t *testing.T) {
 	m := testMap(t,
 		".......",
@@ -27,8 +30,13 @@ func TestCreatureWarnsThenStrikes(t *testing.T) {
 	d := joined(t, m, "ana")
 	c, _ := d.spawn("rongeur-racine", Point{4, 1}, false)
 	ana := d.Player("ana")
-	if !d.engaged(ana) {
-		t.Fatal("a creature 3 tiles away should put ana au pas")
+	if d.engaged(ana) {
+		t.Fatal("a creature that has not seen ana yet does not put her au pas")
+	}
+	c.readyAt = d.ct
+	d.runCombat(t0)
+	if c.Prey != "ana" || c.Alert != protocol.AlertSpotted || !d.engaged(ana) {
+		t.Fatalf("the rodent should spot ana 3 tiles away in the open: prey %q alert %q", c.Prey, c.Alert)
 	}
 	s := &steps{t0}
 	for i := 0; i < 10 && len(c.Warn) == 0; i++ {
@@ -84,6 +92,7 @@ func TestTurnsWithTwoPlayers(t *testing.T) {
 	d := joined(t, m, "ana", "bob")
 	c, _ := d.spawn("ronceau", Point{4, 2}, false)
 	still(c)
+	spot(d, c, "ana")
 	s := &steps{t0}
 	if r := d.Wait("ana", s.next()); !r.OK {
 		t.Fatalf("ana waits: %+v", r)
@@ -215,7 +224,8 @@ func TestNoBedWithACreatureAround(t *testing.T) {
 	m := testMap(t, "B.....", "@.....")
 	d := joined(t, m, "ana")
 	d.Move("ana", protocol.Up, t0)
-	d.spawn("ronceau", Point{4, 1}, false)
+	c, _ := d.spawn("ronceau", Point{4, 1}, false)
+	spot(d, c, "ana")
 	if r := d.Use("ana", "", t0.Add(time.Second)); r.Reason != ReasonNotNow {
 		t.Fatalf("bed au pas: %+v", r)
 	}
@@ -312,6 +322,7 @@ func TestWalledInWalkerBreaksTheFence(t *testing.T) {
 		d.addBuilding(&Building{Kind: BuildingFence, At: at, W: 1, H: 1, HP: 2})
 	}
 	c, _ := d.spawn("ronceau", Point{6, 1}, false)
+	spot(d, c, "ana")
 	s := &steps{t0}
 	for i := 0; i < 20 && d.bAt[Point{4, 1}] != nil; i++ {
 		d.Wait("ana", s.next())

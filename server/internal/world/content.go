@@ -176,6 +176,12 @@ type CombatRules struct {
 	RealTickMs   int     `json:"tickTempsReelMs"`  // with nobody au pas, creatures act at this real pace per tick
 	TurnSeconds  float64 `json:"delaiTourSecondes"`
 	FleeRadius   int     `json:"rayonFuite"` // leaving the game with a creature this close counts as falling
+
+	// Aggro (see ai.go). Each species may override them.
+	Sight    int `json:"vue"`          // a hostile creature spots a player this far, if nothing hides them
+	Leash    int `json:"laisse"`       // it gives up a chase this far from its den
+	Patience int `json:"patience"`     // ticks it searches where it last saw its prey
+	Roam     int `json:"rayonErrance"` // it wanders this far from its den
 }
 
 // Creature traits: each one is undone by one tool.
@@ -202,6 +208,9 @@ type CreatureDef struct {
 	Loot      map[string]float64 `json:"butin"` // item → count; a fraction is a chance of one
 	Behavior  string             `json:"comportement,omitempty"`
 	Nocturnal bool               `json:"nocturne,omitempty"`
+	Sight     int                `json:"vue,omitempty"`            // 0: combat.vue
+	Leash     int                `json:"laisse,omitempty"`         // 0: combat.laisse
+	Patience  int                `json:"patience,omitempty"`       // 0: combat.patience
 	Taming    *TamingDef         `json:"apprivoisement,omitempty"` // nil: cannot be tamed
 }
 
@@ -348,6 +357,9 @@ func (c *Content) check() error {
 	}
 	if c.Combat.EngageRadius <= 0 || c.Combat.MoveTicks <= 0 || c.Combat.RealTickMs <= 0 || c.Combat.TurnSeconds <= 0 {
 		return fmt.Errorf("combat: radius, ticks and delays must be positive")
+	}
+	if c.Combat.Sight <= 0 || c.Combat.Leash <= 0 || c.Combat.Patience <= 0 || c.Combat.Roam <= 0 {
+		return fmt.Errorf("combat: vue, laisse, patience and rayonErrance must be positive")
 	}
 	for id, cr := range c.Creatures {
 		if cr.HP <= 0 || cr.MoveTicks <= 0 || cr.Attack.Windup <= 0 || !validPattern(cr.Attack.Pattern) {

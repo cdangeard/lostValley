@@ -115,6 +115,33 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 4px; margin: 0 1px; fo
 #turn.ready { color: var(--berry); animation: beckon-red 1000ms steps(2) infinite; }
 @keyframes beckon-red { 50% { color: #e0442f; } }
 
+/* ---------- taming card ---------- */
+#fiche { right: 8px; bottom: 132px; width: 272px; display: none; font: 15px/1.25 var(--serif, serif); }
+#fiche.show { display: block; }
+#fiche .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#fiche .head b { font: 20px var(--pixel); color: var(--wood); }
+#fiche .role { font: 15px var(--pixel); color: #fff8e6; background: var(--berry); padding: 0 6px; border-radius: 2px; }
+#fiche .what { color: var(--ink-soft); font-style: italic; margin: 2px 0 4px; }
+#fiche .status { font-weight: 700; }
+#fiche .mood { font-weight: 400; color: var(--ink-soft); }
+#fiche .trust { display: flex; align-items: center; gap: 6px; margin: 4px 0; font: 15px var(--pixel); }
+#fiche .trust .bar { flex: 1; height: 8px; background: rgba(59, 42, 26, 0.25); border: 1px solid var(--ink-soft); }
+#fiche .trust .bar span { display: block; height: 100%; background: #f06d8a; }
+#fiche ol { list-style: none; margin: 4px 0; padding: 0; }
+#fiche li { display: flex; gap: 6px; margin: 2px 0; }
+#fiche li .mark { width: 14px; text-align: center; font-weight: 700; }
+#fiche li.done { color: #4f7a35; } #fiche li.done span:last-child { text-decoration: line-through; text-decoration-color: rgba(79, 122, 53, 0.5); }
+#fiche li.now { color: var(--ink); font-weight: 700; }
+#fiche li.todo { color: var(--ink-soft); }
+#fiche li.missing { color: var(--berry); }
+#fiche .diet { display: flex; align-items: center; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
+#fiche .diet .label { font: 15px var(--pixel); color: var(--ink-soft); margin-right: 2px; }
+#fiche .food { position: relative; display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--ink-soft); background: rgba(255, 248, 230, 0.4); }
+#fiche .food.none { opacity: 0.45; }
+#fiche .food.hand { border: 2px solid var(--berry); }
+#fiche .food .n { position: absolute; right: -3px; bottom: -5px; font: 13px var(--pixel); color: var(--ink); }
+#fiche .next { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--ink-soft); color: var(--wood); font-weight: 700; }
+
 /* ---------- bottom: action hint, hotbar, help ---------- */
 #bottom { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex;
   flex-direction: column; align-items: center; gap: 4px; width: max-content; max-width: calc(100% - 16px); }
@@ -293,6 +320,7 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 4px; margin: 0 1px; fo
   #clock .time { font-size: 22px; }
   #inventory { top: 84px; max-width: calc(100% - 16px); grid-template-columns: repeat(6, auto); }
   #toast { top: 150px; } #turn { bottom: 150px; }
+  #fiche { left: 8px; right: 8px; width: auto; top: 150px; bottom: auto; }
   #build, #chest, #village { left: 8px; right: 8px; width: auto; top: 160px; max-height: calc(100% - 330px); }
   #hotbar .slot { width: 44px; height: 44px; }
   #dialogue { bottom: 130px; } #dialogue.show { grid-template-columns: 48px 1fr; } #dialogue .portrait { width: 48px; height: 48px; }

@@ -102,29 +102,37 @@
     "ticksDeplacement": 1,
     "tickTempsReelMs": 500,
     "delaiTourSecondes": 10,
-    "rayonFuite": 2
+    "rayonFuite": 2,
+    "vue": 5,
+    "laisse": 14,
+    "patience": 6,
+    "rayonErrance": 4
   },
   "creatures": {
     "rongeur-racine": {
       "nom": "Rongeur-racine", "pv": 3, "armure": 0, "ticksDeplacement": 1,
+      "vue": 3, "laisse": 10, "patience": 4,
       "attaque": { "motif": "devant", "degats": 1, "preparation": 1 },
       "faiblesse": "houe", "trait": "enfoui",
       "butin": { "fibre": 1, "dent-de-rongeur": 0.5 }
     },
     "corbeau-voleur": {
       "nom": "Corbeau voleur", "pv": 2, "armure": 0, "ticksDeplacement": 1,
+      "vue": 7, "laisse": 20, "patience": 5,
       "attaque": { "motif": "devant", "degats": 1, "preparation": 1 },
       "faiblesse": "faux", "trait": "vol",
       "butin": { "plume-noire": 1 }
     },
     "ronceau": {
       "nom": "Ronceau", "pv": 8, "armure": 1, "ticksDeplacement": 2,
+      "vue": 4, "laisse": 8, "patience": 4,
       "attaque": { "motif": "croix", "degats": 2, "preparation": 2 },
       "faiblesse": "hache", "trait": "ecorce",
       "butin": { "bois": 2, "epine": 0.6 }
     },
     "scarabee-galet": {
       "nom": "Scarabée-galet", "pv": 6, "armure": 2, "ticksDeplacement": 2,
+      "vue": 4, "laisse": 10, "patience": 6,
       "attaque": { "motif": "ligne2", "degats": 2, "preparation": 2 },
       "faiblesse": "pioche", "trait": "carapace",
       "butin": { "pierre": 2, "eclat-de-carapace": 0.6 }
@@ -152,6 +160,7 @@
     },
     "loup-ronce": {
       "nom": "Loup-ronce", "pv": 9, "armure": 0, "ticksDeplacement": 1,
+      "vue": 6, "laisse": 18, "patience": 10,
       "attaque": { "motif": "devant", "degats": 2, "preparation": 1 },
       "faiblesse": "hache",
       "butin": { "epine": 2 },

@@ -7,7 +7,16 @@ export interface TileInfo {
   resource?: NodeInfo;
   stele?: boolean; // an old standing stone with something carved on it
   plot?: PlotView;
-  creature?: { kind: string; hostile: boolean; mine: boolean };
+  creature?: {
+    kind: string;
+    hostile: boolean;
+    mine: boolean;
+    owned?: boolean; // tamed, by anyone
+    submissive?: boolean;
+    sated?: boolean;
+    mode?: string;
+  };
+  bag?: Record<string, number>; // what the player carries, to point at the right food
   villager?: string; // display name
   building?: string; // kind
   bed?: boolean;
@@ -46,16 +55,28 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
   const name = (k: string) => content.outils[k]?.nom ?? k;
 
   if (t.creature?.hostile) {
-    return isTool && content.outils[item]?.combat ? { verb: 'Frapper', tone: 'foe' } : { verb: '', tone: 'foe' };
+    const subdue = (content.creatures[t.creature.kind]?.apprivoisement?.soumission ?? 0) > 0;
+    if (isTool && content.outils[item]?.combat) return { verb: subdue ? 'Frapper (sans l’achever)' : 'Frapper', tone: 'foe' };
+    return { verb: '', tone: 'foe' };
   }
   if (t.villager) {
     return !isTool && item ? { verb: `Offrir à ${t.villager}`, tone: 'friend' } : { verb: `Parler à ${t.villager}`, tone: 'friend' };
   }
   if (t.creature) {
-    const def = content.creatures[t.creature.kind];
-    if (t.creature.mine) return { verb: 'Suivre / rester', tone: 'friend' };
-    if (def?.apprivoisement?.regime?.[item]) return { verb: 'Nourrir', tone: 'friend' };
-    return { verb: '', tone: 'friend' };
+    const c = t.creature;
+    const tm = content.creatures[c.kind]?.apprivoisement;
+    const eats = !!tm?.regime?.[item];
+    if (c.mine) {
+      if (eats && !c.sated) return { verb: 'Nourrir', tone: 'friend' };
+      if (tm?.role === 'production') return { verb: '', tone: 'friend' };
+      return { verb: c.mode === 'suit' ? 'Renvoyer à la maison' : 'Me suivre', tone: 'friend' };
+    }
+    if (c.owned || !tm) return { verb: '', tone: 'friend' };
+    if (c.sated) return { verb: 'Repue, reviens plus tard', tone: 'blocked' };
+    if (eats) return { verb: `Nourrir (+${tm.regime[item]} confiance)`, tone: 'friend' };
+    const food = Object.keys(tm.regime).find((f) => (t.bag?.[f] ?? 0) > 0);
+    if (food) return { verb: `Prends ${(content.objets[food] ?? food).toLowerCase()} en main`, tone: 'blocked' };
+    return { verb: `Elle mange : ${Object.keys(tm.regime).map((f) => (content.objets[f] ?? f).toLowerCase()).join(', ')}`, tone: 'blocked' };
   }
   // The pot opens its recipes, even with a dish in hand.
   if (t.building === 'marmite') return { verb: 'Cuisiner', tone: 'home' };

@@ -1,6 +1,6 @@
 // Mirror of server/internal/protocol/messages.go. Change both together.
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -98,6 +98,10 @@ export interface CreatureView {
   ownerName?: string;
   mode?: 'suit' | 'maison';
   resting?: boolean; // worn out: home until morning
+  home?: number; // tamed: the ID of the habitat it lives in
+  sated?: boolean; // ate less than an hour ago: refuses food until satedUntil
+  satedUntil?: number; // minute of the day
+  alert?: 'vu' | 'cherche'; // hostile: spotted a player and goes for them / lost them and looks around
 }
 
 export interface ProgressView {

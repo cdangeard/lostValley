@@ -1,6 +1,7 @@
 import { formatTime } from './clock';
 import { iconHtml, iconUrl } from './icons';
 import type { Tone } from './target';
+import type { TamingCard } from './taming';
 import { buildHotbar, buildState, costLabel, itemLabel, type Content, type HotbarSlot } from './content';
 import type { ConnectionState } from './net/Connection';
 import type { ClockView, ProgressView, StatsView, TurnView } from './net/protocol';
@@ -30,6 +31,8 @@ export class Hud {
   private readonly level = document.getElementById('level')!;
   private readonly hint = document.getElementById('hint')!;
   private readonly keysPanel = document.getElementById('keys')!;
+  private readonly fiche = document.getElementById('fiche')!;
+  private ficheKey = '';
   private hintKey = '';
   private built = new Set<string>();
   private buildChoice = '';
@@ -278,6 +281,42 @@ export class Hud {
     this.hint.innerHTML =
       `<span class="held">${esc(slot ? slot.label : 'Mains nues')}</span>` +
       (verb ? `<span class="act"><kbd>E</kbd> ${esc(verb)}</span>` : '');
+  }
+
+  /** The taming card of the creature close by, or none. */
+  setTamingCard(card: TamingCard | null): void {
+    const key = card ? JSON.stringify(card) : '';
+    if (key === this.ficheKey) return;
+    this.ficheKey = key;
+    this.fiche.classList.toggle('show', !!card);
+    if (!card) {
+      this.fiche.innerHTML = '';
+      return;
+    }
+    const mark = { done: '✔', now: '➜', todo: '·', missing: '✘' } as const;
+    const steps = card.steps
+      .map((s, i) => `<li class="${s.state}"><span class="mark">${mark[s.state]}</span><span>${i + 1}. ${esc(s.text)}</span></li>`)
+      .join('');
+    const trust = card.trust
+      ? `<div class="trust" title="Confiance ${card.trust.value}/${card.trust.max}"><span class="label">Confiance</span>` +
+        `<span class="bar"><span style="width:${Math.round((100 * card.trust.value) / card.trust.max)}%"></span></span>` +
+        `<span class="num">${card.trust.value}/${card.trust.max}</span></div>`
+      : '';
+    const diet = card.diet
+      .map(
+        (d) =>
+          `<span class="food${d.have ? '' : ' none'}${d.inHand ? ' hand' : ''}" title="${esc(d.label)} : +${d.gain} confiance">` +
+          `${iconHtml(d.item, 18)}<span class="n">${d.have}</span></span>`,
+      )
+      .join('');
+    this.fiche.innerHTML =
+      `<div class="head"><b>${esc(card.name)}</b><span class="role">${esc(card.role)}</span></div>` +
+      `<div class="what">${esc(card.roleText)}</div>` +
+      `<div class="status">${esc(card.status)} <span class="mood">${esc(card.mood)}</span></div>` +
+      trust +
+      (steps ? `<ol>${steps}</ol>` : '') +
+      `<div class="diet"><span class="label">Elle mange</span>${diet}</div>` +
+      `<div class="next">${esc(card.hint)}</div>`;
   }
 
   toggleKeys(show = !this.keysPanel.classList.contains('show')): void {
