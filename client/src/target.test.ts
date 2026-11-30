@@ -33,3 +33,10 @@ describe('target hint', () => {
     expect(hint({ bed: true }, 'ration', tools, content).verb).toBe('Dormir');
   });
 });
+
+describe('cooking hints', () => {
+  it('cooks at the pot and eats dishes anywhere', () => {
+    expect(hint({ building: 'marmite' }, 'soupe-de-navet', tools, content)).toEqual({ verb: 'Cuisiner', tone: 'home' });
+    expect(hint({ bed: true }, 'soupe-de-navet', tools, content).verb).toBe('Manger');
+  });
+});

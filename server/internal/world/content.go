@@ -59,6 +59,7 @@ type Content struct {
 
 	Villagers map[string]VillagerDef `json:"villageois"`
 	Romance   RomanceRules           `json:"romance"`
+	Cooking   map[string]DishDef     `json:"cuisine"` // dish → recipe and what eating it does
 
 	// ConstellationFile names the talent graph, next to the content file.
 	ConstellationFile string         `json:"constellation"`
@@ -129,6 +130,7 @@ const (
 	XPFeed     = "nourrir"
 	XPTame     = "apprivoisement"
 	XPProduce  = "production"
+	XPCook     = "cuisine"
 )
 
 // OblivionSeed is the item spent to take back a talent point.
@@ -243,6 +245,17 @@ type CropDef struct {
 	MutationChance float64 `json:"chanceMutation,omitempty"` // chance per fall of seeds
 	Wild           bool    `json:"sauvage,omitempty"`        // grows without water and never withers
 	SeedChance     float64 `json:"chanceGraine,omitempty"`   // chance a harvest also gives a seed back
+	Regrow         int     `json:"repousse,omitempty"`       // > 0: picked, it bears again after this many watered days
+}
+
+// DishDef is a dish cooked at the pot. Eating it heals, gives energy back and
+// grants Bonus (talent modifiers) until the next morning: one dish at a time.
+type DishDef struct {
+	Ingredients map[string]int `json:"ingredients"`
+	HP          int            `json:"vie,omitempty"`
+	Energy      int            `json:"energie,omitempty"`
+	Bonus       map[string]int `json:"bonus,omitempty"`
+	Description string         `json:"description,omitempty"`
 }
 
 // LoadContent reads and checks the content file, and the talent graph it
@@ -309,6 +322,9 @@ func (c *Content) check() error {
 			if _, ok := c.Crops[crop.Mutation]; !ok {
 				return fmt.Errorf("crop %q mutates into unknown crop %q", id, crop.Mutation)
 			}
+		}
+		if crop.Regrow < 0 || crop.Regrow > crop.Days {
+			return fmt.Errorf("crop %q: repousse must be between 0 and jours", id)
 		}
 		if other, dup := c.seedToCrop[crop.Seed]; dup {
 			return fmt.Errorf("crops %q and %q share seed %q", id, other, crop.Seed)
@@ -392,6 +408,31 @@ func (c *Content) check() error {
 	}
 	if err := c.checkVillagers(); err != nil {
 		return err
+	}
+	return c.checkCooking()
+}
+
+func (c *Content) checkCooking() error {
+	for id, dish := range c.Cooking {
+		if c.Items[id] == "" {
+			return fmt.Errorf("cuisine: dish %q needs a name in objets", id)
+		}
+		if len(dish.Ingredients) == 0 {
+			return fmt.Errorf("cuisine: dish %q has no ingredients", id)
+		}
+		for in, n := range dish.Ingredients {
+			if c.Items[in] == "" || n <= 0 {
+				return fmt.Errorf("cuisine: dish %q uses unknown %q", id, in)
+			}
+		}
+		for k := range dish.Bonus {
+			if !knownMods[k] || k == ModGreenThumb || k == ModPackLeader {
+				return fmt.Errorf("cuisine: dish %q has unknown bonus %q", id, k)
+			}
+		}
+		if dish.HP <= 0 && dish.Energy <= 0 && len(dish.Bonus) == 0 {
+			return fmt.Errorf("cuisine: dish %q does nothing", id)
+		}
 	}
 	return nil
 }

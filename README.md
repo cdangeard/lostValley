@@ -204,6 +204,19 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
 - Tout est dans `assets/data/contenu.json` (`villageois`, `romance`) : dialogues par palier de
   cœurs, réactions, scènes, goûts, conditions d'arrivée.
 
+## Potager et cuisine
+
+- **Nouvelles cultures** : carotte, pomme de terre, tomate, fraisier et citrouille, en plus du
+  navet, du blé et de la fève. Chaque récolte donne son produit, et parfois une graine en retour.
+  La **tomate** et le **fraisier** restent en terre après la cueillette et redonnent quelques
+  jours plus tard. Les nouvelles graines se trouvent en fauchant.
+- **Marmite** (après l'atelier) : E devant elle ouvre le carnet de recettes. Un clic (ou 1–9)
+  cuisine un plat avec ce qu'il y a dans le sac. Les recettes des variantes rares (navet-lune,
+  blé d'ambre, fève-ronce) restent secrètes tant qu'on n'en a pas une en main.
+- **Plats** : en main, E pour manger. Un plat rend de la vie et de l'énergie et donne un bonus
+  jusqu'au matin (cœurs en plus, dégâts, esquive, récoltes plus généreuses...). Un seul bonus à
+  la fois : le dernier plat mangé. Les recettes sont dans `contenu.json`, section `cuisine`.
+
 ## Organisation
 
 | Dossier | Contenu |

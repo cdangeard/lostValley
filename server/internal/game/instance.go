@@ -240,6 +240,8 @@ func (in *Instance) Handle(c *Client, msg any) {
 			seq, res = m.Seq, in.domain.Talent(c.PlayerID, m.Node, m.Op, now)
 		case *protocol.Craft:
 			seq, res = m.Seq, in.domain.Craft(c.PlayerID, m.Item, now)
+		case *protocol.Cook:
+			seq, res = m.Seq, in.domain.Cook(c.PlayerID, m.Dish, now)
 		default:
 			in.sendTo(c, protocol.Error{T: protocol.TypeError, Message: "unexpected message"})
 			return

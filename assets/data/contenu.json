@@ -25,7 +25,7 @@
       "combat": { "motif": "devant", "degats": 2, "ticks": 2, "effet": "etourdit" } }
   },
   "outilsDeDepart": ["houe", "arrosoir", "faux", "hache", "pioche"],
-  "sacDeDepart": { "graine-navet": 12, "graine-ble": 6, "graine-feve": 6, "graine-oubli": 1 },
+  "sacDeDepart": { "graine-navet": 12, "graine-ble": 6, "graine-feve": 6, "graine-carotte": 6, "graine-tomate": 3, "graine-oubli": 1 },
   "parcelles": {
     "joursSansSoinAvantFriche": 4,
     "joursSecsAvantFane": 3,
@@ -34,24 +34,45 @@
   },
   "fauchage": {
     "chanceGraine": 0.15,
-    "graines": ["graine-navet", "graine-ble", "graine-feve"],
+    "graines": ["graine-navet", "graine-ble", "graine-feve", "graine-carotte", "graine-pomme-de-terre",
+      "graine-tomate", "graine-fraise", "graine-citrouille"],
     "chanceOubli": 0.03
   },
   "cultures": {
     "navet": {
       "nom": "Navet", "graine": "graine-navet", "jours": 4,
-      "recolte": "navet", "quantite": 1,
+      "recolte": "navet", "quantite": 1, "chanceGraine": 0.25,
       "mutation": "navet-lune", "chanceMutation": 0.25
     },
     "ble": {
       "nom": "Blé", "graine": "graine-ble", "jours": 6,
-      "recolte": "ble", "quantite": 2,
+      "recolte": "ble", "quantite": 2, "chanceGraine": 0.25,
       "mutation": "ble-ambre", "chanceMutation": 0.2
     },
     "feve": {
       "nom": "Fève", "graine": "graine-feve", "jours": 5,
-      "recolte": "feve", "quantite": 3,
+      "recolte": "feve", "quantite": 3, "chanceGraine": 0.25,
       "mutation": "feve-ronce", "chanceMutation": 0.2
+    },
+    "carotte": {
+      "nom": "Carotte", "graine": "graine-carotte", "jours": 4,
+      "recolte": "carotte", "quantite": 2, "chanceGraine": 0.3
+    },
+    "pomme-de-terre": {
+      "nom": "Pomme de terre", "graine": "graine-pomme-de-terre", "jours": 5,
+      "recolte": "pomme-de-terre", "quantite": 3, "chanceGraine": 0.3
+    },
+    "tomate": {
+      "nom": "Tomate", "graine": "graine-tomate", "jours": 6, "repousse": 3,
+      "recolte": "tomate", "quantite": 2, "chanceGraine": 0.2
+    },
+    "fraise": {
+      "nom": "Fraisier", "graine": "graine-fraise", "jours": 5, "repousse": 2,
+      "recolte": "fraise", "quantite": 2, "chanceGraine": 0.2
+    },
+    "citrouille": {
+      "nom": "Citrouille", "graine": "graine-citrouille", "jours": 9,
+      "recolte": "citrouille", "quantite": 1, "chanceGraine": 0.6
     },
     "navet-lune": {
       "nom": "Navet-lune", "graine": "graine-navet-lune", "jours": 3, "sauvage": true,
@@ -73,6 +94,7 @@
   "nourriture": {
     "navet": 2, "ble": 1, "feve": 1,
     "navet-lune": 4, "ble-ambre": 3, "feve-ronce": 3,
+    "carotte": 2, "pomme-de-terre": 1, "tomate": 1, "fraise": 1, "citrouille": 4,
     "ration": 5, "lait-de-chevre": 4
   },
   "combat": {
@@ -164,7 +186,7 @@
     "coutOubli": 1,
     "xp": {
       "recolte": 3, "labour": 1, "semis": 1, "arrosage": 1, "ressource": 2, "dessouchage": 4,
-      "construction": 6, "creature": 5, "nourrir": 2, "apprivoisement": 30, "production": 2
+      "construction": 6, "creature": 5, "nourrir": 2, "apprivoisement": 30, "production": 2, "cuisine": 3
     }
   },
   "vague": {
@@ -208,6 +230,10 @@
     "nichoir": {
       "nom": "Nichoir", "largeur": 1, "hauteur": 1, "cout": { "bois": 6, "fibre": 2 }, "requiert": "atelier",
       "description": "Abrite un hibou-lanterne apprivoisé, qui te suit et éclaire la nuit."
+    },
+    "marmite": {
+      "nom": "Marmite", "largeur": 1, "hauteur": 1, "cout": { "pierre": 6, "bois": 4 }, "requiert": "atelier",
+      "description": "Cuisine les récoltes en plats : énergie, soin et un bonus jusqu'au matin."
     }
   },
   "domaine": { "rayonDessouchage": 2 },
@@ -215,6 +241,16 @@
     "bois": "Bois", "pierre": "Pierre", "fibre": "Fibre",
     "navet": "Navet", "ble": "Blé", "feve": "Fève",
     "navet-lune": "Navet-lune", "ble-ambre": "Blé d'ambre", "feve-ronce": "Fève-ronce",
+    "carotte": "Carotte", "pomme-de-terre": "Pomme de terre", "tomate": "Tomate", "fraise": "Fraise",
+    "citrouille": "Citrouille",
+    "graine-carotte": "Graines de carotte", "graine-pomme-de-terre": "Plants de pomme de terre",
+    "graine-tomate": "Graines de tomate", "graine-fraise": "Graines de fraisier",
+    "graine-citrouille": "Graines de citrouille",
+    "soupe-de-navet": "Soupe de navet", "galette-de-ble": "Galette de blé",
+    "puree-au-lait": "Purée au lait", "ragout-de-feves": "Ragoût de fèves",
+    "salade-du-jardin": "Salade du jardin", "tarte-aux-fraises": "Tarte aux fraises",
+    "veloute-de-citrouille": "Velouté de citrouille", "pain-d-ambre": "Pain d'ambre",
+    "soupe-de-lune": "Soupe de lune", "chili-de-ronces": "Chili de ronces",
     "graine-navet": "Graines de navet", "graine-ble": "Graines de blé", "graine-feve": "Graines de fève",
     "graine-navet-lune": "Graines de navet-lune", "graine-ble-ambre": "Graines de blé d'ambre",
     "graine-feve-ronce": "Graines de fève-ronce",
@@ -251,6 +287,58 @@
     },
     "arrosageConjoint": 8
   },
+  "cuisine": {
+    "soupe-de-navet": {
+      "ingredients": { "navet": 2, "carotte": 1 },
+      "vie": 3, "energie": 25, "bonus": { "vieMax": 2 },
+      "description": "Ventre chaud : 2 cœurs de plus."
+    },
+    "galette-de-ble": {
+      "ingredients": { "ble": 3 },
+      "energie": 20, "bonus": { "economieEnergie": 15 },
+      "description": "Économe : 15 % de chances qu'un outil ne coûte pas d'énergie."
+    },
+    "salade-du-jardin": {
+      "ingredients": { "tomate": 2, "carotte": 1 },
+      "energie": 15, "bonus": { "rendement": 25, "graineRetour": 10 },
+      "description": "Main heureuse : récoltes plus généreuses, graines rendues plus souvent."
+    },
+    "ragout-de-feves": {
+      "ingredients": { "feve": 3, "pomme-de-terre": 1, "carotte": 1 },
+      "vie": 4, "energie": 30, "bonus": { "degatsHoue": 1, "degatsFaux": 1, "degatsHache": 1, "degatsPioche": 1 },
+      "description": "Bras solides : 1 dégât de plus avec chaque outil."
+    },
+    "tarte-aux-fraises": {
+      "ingredients": { "fraise": 3, "ble": 2 },
+      "vie": 2, "energie": 30, "bonus": { "esquive": 20 },
+      "description": "Pied léger : 20 % de chances d'esquiver un coup."
+    },
+    "puree-au-lait": {
+      "ingredients": { "pomme-de-terre": 3, "lait-de-chevre": 1 },
+      "vie": 2, "energie": 40, "bonus": { "energieMax": 25 },
+      "description": "Bien calé : 25 d'énergie maximum en plus."
+    },
+    "veloute-de-citrouille": {
+      "ingredients": { "citrouille": 1, "lait-de-chevre": 1 },
+      "vie": 6, "energie": 50, "bonus": { "nuit": 1, "vieMax": 1 },
+      "description": "Veillée : 1 dégât de plus la nuit et 1 cœur de plus."
+    },
+    "soupe-de-lune": {
+      "ingredients": { "navet-lune": 1, "pomme-de-terre": 2 },
+      "vie": 4, "energie": 60, "bonus": { "energieMax": 40, "economieEnergie": 10 },
+      "description": "Recette rare. Infatigable : 40 d'énergie maximum en plus."
+    },
+    "pain-d-ambre": {
+      "ingredients": { "ble-ambre": 2, "fraise": 1 },
+      "energie": 30, "bonus": { "confiance": 50, "production": 25 },
+      "description": "Recette rare. Odeur douce : les bêtes te font confiance moitié plus vite."
+    },
+    "chili-de-ronces": {
+      "ingredients": { "feve-ronce": 2, "tomate": 2 },
+      "vie": 3, "energie": 30, "bonus": { "degatsHoue": 2, "degatsFaux": 2, "degatsHache": 2, "degatsPioche": 2 },
+      "description": "Recette rare. Feu aux joues : 2 dégâts de plus avec chaque outil."
+    }
+  },
   "villageois": {
     "bram": {
       "nom": "Bram",
@@ -265,12 +353,15 @@
       "texteArrivee": "Bram, un forgeron de Valcendre, a entendu ton atelier tinter jusqu'à la route. Il s'installe près du chemin.",
       "adore": [
         "eclat-de-carapace",
-        "ble-ambre"
+        "ble-ambre",
+        "ragout-de-feves",
+        "chili-de-ronces"
       ],
       "aime": [
         "pierre",
         "bois",
-        "ration"
+        "ration",
+        "galette-de-ble"
       ],
       "deteste": [
         "fibre",
@@ -356,12 +447,15 @@
       "adore": [
         "navet-lune",
         "feve-ronce",
-        "graine-oubli"
+        "graine-oubli",
+        "salade-du-jardin",
+        "soupe-de-lune"
       ],
       "aime": [
         "fibre",
         "ble-ambre",
-        "lait-de-chevre"
+        "lait-de-chevre",
+        "soupe-de-navet"
       ],
       "deteste": [
         "bois",
@@ -446,12 +540,16 @@
       "texteArrivee": "Une créature t'a fait confiance, et la nouvelle a voleté jusqu'aux collines. Pimprenelle, fée musicienne, vient jouer dans ta vallée.",
       "adore": [
         "plume-noire",
-        "lait-de-chevre"
+        "lait-de-chevre",
+        "tarte-aux-fraises",
+        "pain-d-ambre"
       ],
       "aime": [
         "navet",
         "feve",
-        "ble"
+        "ble",
+        "fraise",
+        "veloute-de-citrouille"
       ],
       "deteste": [
         "pierre",

@@ -1,13 +1,23 @@
 /** The part of assets/data/contenu.json the client uses: names, labels and costs. */
 export interface Content {
   outils: Record<string, { nom: string; energie: number; combat?: { motif: string; degats: number; ticks: number } }>;
-  cultures: Record<string, { nom: string; graine: string; jours: number; sauvage?: boolean }>;
+  cultures: Record<string, { nom: string; graine: string; jours: number; recolte: string; sauvage?: boolean; repousse?: number }>;
   objets: Record<string, string>;
   nourriture: Record<string, number>;
   creatures: Record<string, CreatureDef>;
   batiments: Record<string, BuildingDef>;
   villageois?: Record<string, VillagerDef>;
   romance?: RomanceRules;
+  cuisine?: Record<string, DishDef>;
+}
+
+/** A dish cooked at the pot: eating it heals, gives energy and a bonus until morning. */
+export interface DishDef {
+  ingredients: Record<string, number>;
+  vie?: number;
+  energie?: number;
+  bonus?: Record<string, number>;
+  description?: string;
 }
 
 export interface VillagerDef {
@@ -48,16 +58,20 @@ export interface HotbarSlot {
   item: string; // what Use sends
   label: string;
   count?: number; // seeds and food
-  kind: 'tool' | 'seed' | 'food' | 'treat';
+  kind: 'tool' | 'seed' | 'dish' | 'food' | 'treat';
 }
 
-/** Tools first (in the order the player carries them), then seeds, then food, then what only creatures eat. */
+/** Tools first (in the order the player carries them), then seeds, dishes, food, then what only creatures eat. */
 export function buildHotbar(tools: string[], bag: Record<string, number>, content: Content): HotbarSlot[] {
   const slots: HotbarSlot[] = tools.map((t) => ({ item: t, label: content.outils[t]?.nom ?? t, kind: 'tool' }));
   const seeds = Object.values(content.cultures).map((c) => c.graine);
   for (const seed of seeds) {
     const n = bag[seed] ?? 0;
     if (n > 0) slots.push({ item: seed, label: itemLabel(seed, content), count: n, kind: 'seed' });
+  }
+  for (const dish of Object.keys(content.cuisine ?? {})) {
+    const n = bag[dish] ?? 0;
+    if (n > 0) slots.push({ item: dish, label: itemLabel(dish, content), count: n, kind: 'dish' });
   }
   for (const food of Object.keys(content.nourriture ?? {})) {
     const n = bag[food] ?? 0;

@@ -1,6 +1,6 @@
 // Mirror of server/internal/protocol/messages.go. Change both together.
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -23,7 +23,9 @@ export interface ChestMove { t: 'chest_move'; seq: number; op: 'deposer' | 'pren
 export interface Talent { t: 'talent'; seq: number; node: string; op: 'prendre' | 'retirer' }
 /** Make a romance token (bouquet, pendant) from its recipe; the workshop must stand. */
 export interface Craft { t: 'craft'; seq: number; item: string }
-export type ClientMessage = Hello | Move | Use | Wait | Build | Dismantle | ChestMove | Talent | Craft;
+/** Cook a dish at the faced pot, from the ingredients in the bag. */
+export interface Cook { t: 'cook'; seq: number; dish: string }
+export type ClientMessage = Hello | Move | Use | Wait | Build | Dismantle | ChestMove | Talent | Craft | Cook;
 
 // ---------- server → client ----------
 
@@ -69,6 +71,7 @@ export interface StatsView {
   maxEnergy: number;
   water: number;
   waterMax: number;
+  meal?: string; // the dish eaten today: its bonus lasts until morning
 }
 
 export interface Tile { x: number; y: number }
@@ -197,7 +200,10 @@ export type NoticeCode =
   | 'engaged'
   | 'wedding'
   | 'spouse_help'
-  | 'crafted';
+  | 'crafted'
+  | 'cooking' // facing the pot: open the recipe book
+  | 'cooked' // arg: the dish
+  | 'ate'; // arg: the dish
 export interface NoticeMsg { t: 'notice'; code: NoticeCode; arg?: string }
 export interface ProgressMsg { t: 'progress'; progress: ProgressView }
 export interface CreatureMsg { t: 'creature'; creature: CreatureView }

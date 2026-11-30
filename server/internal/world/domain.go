@@ -69,6 +69,8 @@ type Player struct {
 	XP       int             // total experience
 	Talents  map[string]bool // nodes of the constellation taken, besides the heart
 	mods     map[string]int  // what the talents add up to
+	Meal     string          // the dish eaten today: its bonus lasts until morning
+	mealMods map[string]int  // that dish's bonus
 	readyAt  time.Time
 	turnAt   int               // combat tick of this player's next turn while au pas
 	turn     protocol.TurnView // last combat state sent to the player
@@ -268,7 +270,7 @@ func (d *Domain) Welcome(id, mapName string) protocol.Welcome {
 
 func (d *Domain) stats(p *Player) protocol.StatsView {
 	return protocol.StatsView{HP: p.HP, MaxHP: d.maxHP(p), Energy: p.Energy, MaxEnergy: d.maxEnergy(p),
-		Water: p.Water, WaterMax: d.canSize(p)}
+		Water: p.Water, WaterMax: d.canSize(p), Meal: p.Meal}
 }
 
 func (d *Domain) statsEvent(p *Player) Event {
@@ -401,6 +403,14 @@ func (d *Domain) use(p *Player, item string, now time.Time) Result {
 		if res, ok := d.useOnCreature(p, c, item); ok {
 			return res
 		}
+	}
+	// A dish is eaten whatever the player faces, but the pot opens its recipes.
+	if b := d.bAt[front]; p.Bag[item] > 0 && d.isDish(item) && (b == nil || b.Kind != BuildingPot) {
+		events, reason := d.eatDish(p, item)
+		if reason != "" {
+			return Result{Reason: reason}
+		}
+		return Result{OK: true, Events: events}
 	}
 	// Food is eaten whatever the player faces, as long as it does some good.
 	if p.Bag[item] > 0 && d.content.Food[item] > 0 && p.HP < d.maxHP(p) {
@@ -578,7 +588,12 @@ func (d *Domain) harvest(p *Player, plot *Plot) []Event {
 	if (def.SeedChance > 0 && d.rng.Float64() < def.SeedChance) || d.chance(p.mod(ModSeedBack)) {
 		p.Bag[def.Seed]++
 	}
-	plot.State, plot.Crop, plot.Growth, plot.Neglect, plot.Sower = protocol.PlotTilled, "", 0, 0, ""
+	if def.Regrow > 0 {
+		// Fruit: the plant stays and bears again.
+		plot.Growth, plot.Neglect, plot.DryDays = def.Days-def.Regrow, 0, 0
+	} else {
+		plot.State, plot.Crop, plot.Growth, plot.Neglect, plot.Sower = protocol.PlotTilled, "", 0, 0, ""
+	}
 	return append([]Event{d.plotEvent(plot), d.bagEvent(p)}, d.gainXP(p, XPHarvest)...)
 }
 

@@ -99,6 +99,7 @@ type PlayerState struct {
 	Level   int            `json:"level,omitempty"` // 0 in old saves: level 1
 	XP      int            `json:"xp,omitempty"`
 	Talents []string       `json:"talents,omitempty"`
+	Meal    string         `json:"meal,omitempty"` // the dish eaten today
 }
 
 // Snapshot captures the domain at now. The clock is advanced to now first so
@@ -133,7 +134,7 @@ func (d *Domain) Snapshot(now time.Time) (*Snapshot, []Event) {
 	for _, p := range d.sortedPlayers() {
 		ps := PlayerState{ID: p.ID, Name: p.Name, X: p.Pos.X, Y: p.Pos.Y, Facing: p.Facing,
 			Tools: append([]string{}, p.Tools...), Bag: p.bagCopy(), Energy: p.Energy, HP: p.HP, Water: p.Water,
-			Level: p.Level, XP: p.XP}
+			Level: p.Level, XP: p.XP, Meal: p.Meal}
 		for id := range p.Talents {
 			ps.Talents = append(ps.Talents, id)
 		}
@@ -242,6 +243,7 @@ func (d *Domain) Restore(s *Snapshot) {
 			}
 		}
 		d.recomputeMods(p)
+		d.setMeal(p, ps.Meal)
 		if ps.HP > 0 {
 			p.HP = ps.HP
 		}
