@@ -15,6 +15,7 @@ const (
 	BuildingRack      = "sechoir"
 	BuildingScarecrow = "epouvantail"
 	BuildingFence     = "cloture"
+	BuildingPot       = "marmite"
 )
 
 // Reasons specific to building.
@@ -320,6 +321,8 @@ func (d *Domain) useBuilding(p *Player, b *Building, item string, now time.Time)
 		return Result{OK: true, Events: []Event{d.statsEvent(p)}}, true
 	case BuildingRack:
 		return d.useRack(p, b, now), true
+	case BuildingPot:
+		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeCooking, "")}}, true
 	}
 	if d.isHabitat(b.Kind) && b.Ready > 0 {
 		return d.collectProduce(p, b), true

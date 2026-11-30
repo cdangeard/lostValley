@@ -44,6 +44,7 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
   const isTool = tools.includes(item);
   const isSeed = Object.values(content.cultures).some((c) => c.graine === item);
   const isFood = (content.nourriture?.[item] ?? 0) > 0;
+  const isDish = !!content.cuisine?.[item];
   const name = (k: string) => content.outils[k]?.nom ?? k;
 
   if (t.creature?.hostile) {
@@ -58,7 +59,10 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
     if (def?.apprivoisement?.regime?.[item]) return { verb: 'Nourrir', tone: 'friend' };
     return { verb: '', tone: 'friend' };
   }
-  // Food does some good when hurt: it is eaten whatever the player faces.
+  // The pot opens its recipes, even with a dish in hand.
+  if (t.building === 'marmite') return { verb: 'Cuisiner', tone: 'home' };
+  // A dish is eaten whatever the player faces; food too, when it does some good.
+  if (isDish) return { verb: 'Manger', tone: 'idle' };
   if (isFood && t.hurt) return { verb: 'Manger', tone: 'idle' };
   if (t.bed) return { verb: 'Dormir', tone: 'home' };
   if (t.chest) return { verb: 'Ouvrir le coffre', tone: 'home' };

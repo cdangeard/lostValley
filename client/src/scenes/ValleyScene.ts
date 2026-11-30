@@ -5,6 +5,7 @@ import { ConstellationPanel } from '../constellationPanel';
 import type { Content } from '../content';
 import { DISMANTLE, Hud } from '../hud';
 import { VillagePanel } from '../villagePanel';
+import { CookPanel } from '../cookPanel';
 import { Connection, playerId, serverUrl } from '../net/Connection';
 import type {
   BuildingView,
@@ -50,6 +51,11 @@ const RIPE_FRAMES: Record<string, number> = {
   'navet-lune': 19,
   'ble-ambre': 20,
   'feve-ronce': 21,
+  carotte: 52,
+  'pomme-de-terre': 53,
+  tomate: 54,
+  fraise: 55,
+  citrouille: 56,
 };
 const F_WITHERED = 22;
 const F_WEEDS = 23;
@@ -72,6 +78,7 @@ const BUILDING_FRAMES: Record<string, number[]> = {
   enclos: [43, 44, 45, 46],
   taniere: [47],
   nichoir: [48],
+  marmite: [57],
 };
 const F_CHEST = 38;
 const VILLAGER_FRAMES: Record<string, number> = { bram: 49, ysolde: 50, pimprenelle: 51 };
@@ -174,6 +181,7 @@ export class ValleyScene extends Phaser.Scene {
   private hud!: Hud;
   private talents!: ConstellationPanel;
   private village!: VillagePanel;
+  private cook!: CookPanel;
   private villagers = new Map<string, VillagerSprite>();
   private lastGift = ''; // the item just given, to learn the villager's taste
   private holdUse = false; // E closed a dialogue: wait for it to be released
@@ -313,6 +321,7 @@ export class ValleyScene extends Phaser.Scene {
         k(code).on('down', () => {
           if (this.talents.open) return;
           if (this.hud.buildOpen) this.pickBuilding(this.hud.buildKinds[i]);
+          else if (this.cook.open) this.cook.pick(i);
           else this.pick(i);
         }),
       ),
@@ -357,6 +366,7 @@ export class ValleyScene extends Phaser.Scene {
         this.lastGift = '';
       },
     );
+    this.cook = new CookPanel(this.content, (dish) => this.conn.send({ t: 'cook', seq: 0, dish }));
     this.conn = new Connection({
       url: serverUrl(),
       playerId: playerId(),
@@ -443,6 +453,7 @@ export class ValleyScene extends Phaser.Scene {
       else return null;
     }
     if (intent && this.hud.chestOpen) this.hud.showChest(false);
+    if (intent && this.cook.open) this.cook.show(false);
     // Turning in place is free, even au pas.
     if (intent?.kind === 'face') return intent;
     // Au pas, nothing else goes out until the world waits for us.
@@ -452,7 +463,7 @@ export class ValleyScene extends Phaser.Scene {
     const useTapped = now - this.useAt < BUFFER_MS;
     if (intent) {
       // E held while walking: act on the tile ahead, step, act again… one tile at a time.
-      const working = useHeld && !this.building && !this.hud.chestOpen;
+      const working = useHeld && !this.building && !this.hud.chestOpen && !this.cook.open;
       if (working && this.lastSent !== 'use' && intent.dir === this.facing()) return { kind: 'use', item: this.selected };
       return intent;
     }
@@ -563,6 +574,7 @@ export class ValleyScene extends Phaser.Scene {
     const me = this.players.get(this.me);
     if (!me || this.talents.open || this.village.talking || this.building || this.dirs.holding) return;
     this.hud.showChest(false);
+    this.cook.show(false);
     // From where the player is shown, which may be a step ahead of the server.
     const from = this.pending ?? me.view;
     if (from.x === x && from.y === y) return;
@@ -677,6 +689,7 @@ export class ValleyScene extends Phaser.Scene {
     this.building = '';
     this.hud.showBuild(false, '');
     this.hud.showChest(false);
+    this.cook?.show(false);
     this.hud.toggleKeys(false);
     this.claimLayer.setVisible(false);
     this.ghost.clear();
@@ -789,9 +802,11 @@ export class ValleyScene extends Phaser.Scene {
         this.hud.setInventory(msg.inventory ?? {});
         this.tools = msg.tools;
         this.village.setBag(msg.inventory ?? {}, msg.tools);
+        this.cook.setBag(msg.inventory ?? {});
         (msg.villagers ?? []).forEach((v) => this.upsertVillager(v));
         this.village.setBonds(msg.bonds ?? []);
         this.hud.setStats(msg.stats);
+        this.cook.setMeal(msg.stats.meal ?? '');
         this.hurt = msg.stats.hp < msg.stats.maxHp;
         msg.creatures.forEach((c) => this.upsertCreature(c));
         msg.buildings.forEach((b) => this.upsertBuilding(b));
@@ -822,6 +837,7 @@ export class ValleyScene extends Phaser.Scene {
       case 'inventory':
         this.hud.setInventory(msg.items);
         this.village.setBag(msg.items, this.tools);
+        this.cook.setBag(msg.items);
         this.keepSelection();
         break;
       case 'clock':
@@ -829,11 +845,19 @@ export class ValleyScene extends Phaser.Scene {
         break;
       case 'stats':
         this.hud.setStats(msg.stats);
+        this.cook.setMeal(msg.stats.meal ?? '');
         this.hurt = msg.stats.hp < msg.stats.maxHp;
         break;
       case 'notice':
         if (msg.code === 'workshop') {
           if (!this.hud.buildOpen) this.toggleBuild();
+          break;
+        }
+        if (msg.code === 'cooking') {
+          if (!this.cook.open) {
+            this.closePanels();
+            this.cook.show(true);
+          }
           break;
         }
         this.hud.say(this.noticeText(msg), ['fainted', 'ko', 'wave', 'tamed', 'level_up'].includes(msg.code) ? 4500 : 2600);
@@ -979,6 +1003,12 @@ export class ValleyScene extends Phaser.Scene {
       }
       case 'crafted':
         return `${this.content.objets[msg.arg ?? ''] ?? msg.arg} fabriqué.`;
+      case 'cooked':
+        return `${this.content.objets[msg.arg ?? ''] ?? msg.arg} : c'est prêt ! En main, E pour le manger.`;
+      case 'ate': {
+        const dish = this.content.cuisine?.[msg.arg ?? ''];
+        return `${this.content.objets[msg.arg ?? ''] ?? msg.arg}. ${dish?.description ?? ''} Jusqu'au matin.`;
+      }
     }
     return NOTICES[msg.code] ?? msg.code;
   }

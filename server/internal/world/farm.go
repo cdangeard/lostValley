@@ -87,6 +87,7 @@ func (d *Domain) morning(now time.Time, fainted bool) []Event {
 		}
 	}
 	for _, p := range d.sortedPlayers() {
+		d.setMeal(p, "") // last night's dinner has worn off
 		p.HP = d.maxHP(p)
 		switch {
 		case p.Online && fainted && !p.Sleeping:

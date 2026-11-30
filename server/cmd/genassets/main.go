@@ -95,6 +95,13 @@ const (
 	fBram
 	fYsolde
 	fPimprenelle
+	// Cooking: new crops, ripe, and the pot.
+	fRipeCarotte
+	fRipePommeDeTerre
+	fRipeTomate
+	fRipeFraise
+	fRipeCitrouille
+	fPot
 	entityCount
 )
 
@@ -275,7 +282,74 @@ func drawEntities(rng *rand.Rand) image.Image {
 	drawBuildings(c)
 	drawTamable(c)
 	drawVillagers(c)
+	drawKitchenGarden(c)
 	return c.img
+}
+
+// drawKitchenGarden draws the vegetables and fruits that feed the pot, ripe,
+// and the pot itself. It uses no random numbers so the map stays the same.
+func drawKitchenGarden(c canvas) {
+	leaf, leafD := hex("#6fbf4a"), hex("#4f9a35")
+	// Carrot: a feathery top and an orange shoulder out of the soil.
+	for i, x := range []int{5, 7, 8, 10} {
+		c.rect(fRipeCarotte, x, 2+i%2, 1, 8, []color.RGBA{leaf, leafD}[i%2])
+	}
+	c.px(fRipeCarotte, 4, 3, leaf)
+	c.px(fRipeCarotte, 11, 4, leaf)
+	c.rect(fRipeCarotte, 6, 10, 5, 3, hex("#e8812e"))
+	c.rect(fRipeCarotte, 7, 13, 3, 1, hex("#c9631c"))
+	c.rect(fRipeCarotte, 6, 10, 5, 1, hex("#f4a259"))
+	// Potato: a low bushy plant with pale flowers, tubers peeking.
+	c.disc(fRipePommeDeTerre, 8, 7, 5, leafD)
+	c.disc(fRipePommeDeTerre, 7, 6, 3.5, leaf)
+	c.px(fRipePommeDeTerre, 5, 4, hex("#f2ecf7"))
+	c.px(fRipePommeDeTerre, 10, 5, hex("#f2ecf7"))
+	c.px(fRipePommeDeTerre, 8, 3, hex("#e6d36a"))
+	c.disc(fRipePommeDeTerre, 4.5, 13, 2, hex("#c79a5b"))
+	c.disc(fRipePommeDeTerre, 11, 13.5, 2, hex("#b5874a"))
+	// Tomato: a staked vine heavy with red fruit.
+	c.rect(fRipeTomate, 8, 1, 1, 15, hex("#8a6a3a"))
+	c.rect(fRipeTomate, 6, 3, 1, 11, leafD)
+	c.rect(fRipeTomate, 10, 4, 1, 10, leafD)
+	c.disc(fRipeTomate, 5, 6, 2, leaf)
+	c.disc(fRipeTomate, 11, 9, 2, leaf)
+	for _, f := range [][2]float64{{5, 10}, {11, 5}, {9.5, 12}, {6.5, 3.5}} {
+		c.disc(fRipeTomate, f[0], f[1], 1.8, hex("#d8432f"))
+		c.px(fRipeTomate, int(f[0])-1, int(f[1])-1, hex("#f08a72"))
+	}
+	// Strawberry: a low rosette of leaves with red berries.
+	c.disc(fRipeFraise, 5, 9, 3, leafD)
+	c.disc(fRipeFraise, 11, 9, 3, leafD)
+	c.disc(fRipeFraise, 8, 7, 3.5, leaf)
+	for _, f := range [][2]int{{4, 12}, {8, 12}, {12, 12}, {10, 4}} {
+		c.rect(fRipeFraise, f[0], f[1], 2, 2, hex("#d33a4a"))
+		c.px(fRipeFraise, f[0], f[1]+2, hex("#d33a4a"))
+		c.px(fRipeFraise, f[0]+1, f[1], hex("#f6d27a"))
+	}
+	// Pumpkin: one big ribbed fruit under a broad leaf.
+	c.disc(fRipeCitrouille, 4, 5, 3.5, leaf)
+	c.disc(fRipeCitrouille, 8.5, 10.5, 5.5, hex("#d9731f"))
+	c.rect(fRipeCitrouille, 6, 6, 1, 9, hex("#b85a14"))
+	c.rect(fRipeCitrouille, 10, 6, 1, 9, hex("#b85a14"))
+	c.disc(fRipeCitrouille, 5.5, 8.5, 1, hex("#f2a050"))
+	c.rect(fRipeCitrouille, 8, 3, 2, 3, hex("#5d7a2e"))
+	c.px(fRipeCitrouille, 10, 3, leafD)
+
+	// Pot: a black cauldron on three stones, a little fire and steam.
+	stone := hex("#8f8a80")
+	c.disc(fPot, 3.5, 14, 2, stone)
+	c.disc(fPot, 12.5, 14, 2, stone)
+	c.rect(fPot, 5, 13, 6, 2, hex("#e8772e"))
+	c.rect(fPot, 7, 12, 2, 1, hex("#f6c65a"))
+	c.disc(fPot, 8, 9, 5.5, hex("#2f2a2e"))
+	c.disc(fPot, 7, 8, 3, hex("#4a4248"))
+	c.rect(fPot, 2, 4, 12, 2, hex("#3b3438"))
+	c.rect(fPot, 3, 4, 10, 1, hex("#8bbd5a")) // the soup
+	c.px(fPot, 6, 4, hex("#e8812e"))
+	c.px(fPot, 10, 4, hex("#d8432f"))
+	c.rect(fPot, 5, 1, 1, 2, hex("#e9e4dc"))
+	c.rect(fPot, 9, 0, 1, 3, hex("#e9e4dc"))
+	c.px(fPot, 10, 0, hex("#e9e4dc"))
 }
 
 // drawCreatures draws the four creatures of the forest edge.

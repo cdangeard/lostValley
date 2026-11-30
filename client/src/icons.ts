@@ -22,6 +22,17 @@ const PALETTE: Record<string, string> = {
   c: '#efe2c0', // cream
   n: '#6b4426', // brown
   d: '#3b3640', // dark
+  o: '#d9731f', // orange
+  O: '#f4a259', // light orange
+  t: '#d8432f', // tomato red
+  T: '#f08a72', // light tomato
+  f: '#d33a4a', // strawberry
+  P: '#c79a5b', // potato
+  q: '#9a7340', // potato eye
+  l: '#b9c7f2', // moon turnip
+  L: '#7c8fd6', // moon turnip top
+  a: '#f0a040', // amber
+  v: '#8bbd5a', // green soup
 };
 
 const MAPS: Record<string, string[]> = {
@@ -163,6 +174,114 @@ const MAPS: Record<string, string[]> = {
     '..kbbbk.....',
     '...kkk......',
   ],
+  navet: [
+    '....kGk.....',
+    '...kGgGk....',
+    '....kgk.....',
+    '..kkppkk....',
+    '.kppcccck...',
+    'kccccccccK..',
+    'kccccccck...',
+    '.kccccck....',
+    '..kkcckk....',
+    '....kk......',
+  ],
+  ble: [
+    '.y..y..y....',
+    'yYyyYyyYy...',
+    '.yYyyYyY....',
+    '..kyYyk.....',
+    '..knnnk.....',
+    '..kyyyk.....',
+    '.kyy.yyk....',
+    'kyy...yyk...',
+  ],
+  feve: [
+    '.......kkk..',
+    '......kGGgk.',
+    '.....kGgggk.',
+    '....kGgGgk..',
+    '...kGgGgk...',
+    '..kGgGgk....',
+    '.kGggk......',
+    'kgkk........',
+  ],
+  carotte: [
+    '...G.G.G....',
+    '....GgG.....',
+    '....kgk.....',
+    '...kOOok....',
+    '...kOook....',
+    '....kook....',
+    '....kook....',
+    '.....kok....',
+    '.....kk.....',
+  ],
+  'pomme-de-terre': [
+    '...kkkk.....',
+    '..kPPPPk....',
+    '.kPqPPPPk...',
+    '.kPPPPqPk...',
+    '.kPPPPPPk...',
+    '..kPqPPk....',
+    '...kkkk.....',
+  ],
+  tomate: [
+    '....gGg.....',
+    '..kkgGgkk...',
+    '.kTtkgkttk..',
+    'kTttttttttk.',
+    'kttttttttk..',
+    'kttttttttk..',
+    '.kttttttk...',
+    '..kkkkkk....',
+  ],
+  fraise: [
+    '..gGkGg.....',
+    '.kfgGgfk....',
+    'kfYfffYfk...',
+    'kfffYffk....',
+    '.kfYffk.....',
+    '..kffk......',
+    '...kk.......',
+  ],
+  citrouille: [
+    '.....kgk....',
+    '..kkkkgkkk..',
+    '.kOooOooOok.',
+    'kOoooOoooOok',
+    'kooooOoooook',
+    'kooooOoooook',
+    '.koooOoooOk.',
+    '..kkkkkkkk..',
+  ],
+  'galette-de-ble': [
+    '............',
+    '...kkkkkk...',
+    '.kkYyYyyYkk.',
+    'kYyyyYyyyyyk',
+    'kyyYyyyyYyyk',
+    '.kkwwwwwwkk.',
+    '...kkkkkk...',
+  ],
+  'tarte-aux-fraises': [
+    '..f.f.f.....',
+    '.kfkfkfkk...',
+    'kWfWfWfWWk..',
+    'kffffffffk..',
+    'kWWWWWWWWk..',
+    '.kwwwwwwk...',
+    '..kkkkkk....',
+  ],
+  'pain-d-ambre': [
+    '...kkkkk....',
+    '..kaYaYak...',
+    '.kaaaaaaak..',
+    'kaYaaYaaYak.',
+    'kaaaaaaaaak.',
+    '.knnnnnnnk..',
+    '..kkkkkkk...',
+  ],
   'graine-oubli': [
     '..kkk.......',
     '.kdddk......',
@@ -277,23 +396,44 @@ export function iconUrl(name: string): string {
   return url;
 }
 
+// Wild variants: the same shapes in stranger colours.
+const recolour = (rows: string[], swap: Record<string, string>) =>
+  rows.map((r) => [...r].map((ch) => swap[ch] ?? ch).join(''));
+MAPS['navet-lune'] = recolour(MAPS.navet, { c: 'l', p: 'L', G: 'B', g: 'b', K: 'k' });
+MAPS['ble-ambre'] = recolour(MAPS.ble, { y: 'a', Y: 'O', n: 'r' });
+MAPS['feve-ronce'] = recolour(MAPS.feve, { G: 'p', g: 'r' });
+MAPS.navet = recolour(MAPS.navet, { K: 'k' });
+
+// Dishes in a wooden bowl: the filling and its specks change.
+const bowl = (fill: string, speck = fill) => [
+  '..c..c.c....',
+  '.c..c.c.....',
+  'kkkkkkkkkk..',
+  `k${fill}${speck}${fill}${fill}${speck}${fill}${fill}${fill}k..`,
+  `kw${fill}${fill}${speck}${fill}${fill}${fill}wk..`,
+  '.kwwwwwwk...',
+  '..kWwwWk....',
+  '...kkkk.....',
+];
+MAPS['soupe-de-navet'] = bowl('c', 'G');
+MAPS['ragout-de-feves'] = bowl('n', 'g');
+MAPS['salade-du-jardin'] = bowl('G', 't');
+MAPS['puree-au-lait'] = bowl('Y', 'c');
+MAPS['veloute-de-citrouille'] = bowl('O', 'c');
+MAPS['soupe-de-lune'] = bowl('l', 'L');
+MAPS['chili-de-ronces'] = bowl('t', 'p');
+
 export function hasIcon(name: string): boolean {
   return name in MAPS;
 }
 
 // Frames of entities.png that make good icons (see ValleyScene).
 const SPRITE_FRAMES: Record<string, number> = {
-  navet: 16,
-  ble: 17,
-  feve: 18,
-  'navet-lune': 19,
-  'ble-ambre': 20,
-  'feve-ronce': 21,
   bram: 49,
   ysolde: 50,
   pimprenelle: 51,
 };
-const SHEET_FRAMES = 52;
+const SHEET_FRAMES = 58;
 
 /**
  * HTML for an item's icon at `px` pixels: a drawn icon, a frame of the
@@ -302,9 +442,10 @@ const SHEET_FRAMES = 52;
 export function iconHtml(item: string, px = 24): string {
   const style = `width:${px}px;height:${px}px`;
   const seedOf = item.startsWith('graine-') && item !== 'graine-oubli' ? item.slice('graine-'.length) : '';
-  if (seedOf && SPRITE_FRAMES[seedOf] !== undefined) {
-    // A pouch with the crop peeking out.
-    return `<span class="icon seed" style="${style}"><img alt="" src="${iconUrl('graine')}"><span class="peek">${spriteHtml(seedOf, Math.round(px * 0.6))}</span></span>`;
+  if (seedOf && MAPS[seedOf]) {
+    // A pouch with what it grows peeking out.
+    const peek = Math.round(px * 0.6);
+    return `<span class="icon seed" style="${style}"><img alt="" src="${iconUrl('graine')}"><span class="peek"><img class="icon" alt="" src="${iconUrl(seedOf)}" style="width:${peek}px;height:${peek}px"></span></span>`;
   }
   if (SPRITE_FRAMES[item] !== undefined) return spriteHtml(item, px);
   const url = iconUrl(item);

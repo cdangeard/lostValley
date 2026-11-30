@@ -7,7 +7,8 @@ import type { ClockView, ProgressView, StatsView, TurnView } from './net/protoco
 import { levelProgress } from './talents';
 
 const ITEM_ORDER = [
-  'bois', 'pierre', 'fibre', 'navet', 'ble', 'feve', 'navet-lune', 'ble-ambre', 'feve-ronce', 'ration',
+  'bois', 'pierre', 'fibre', 'navet', 'ble', 'feve', 'carotte', 'pomme-de-terre', 'tomate', 'fraise', 'citrouille',
+  'navet-lune', 'ble-ambre', 'feve-ronce', 'ration',
   'lait-de-chevre', 'dent-de-rongeur', 'plume-noire', 'epine', 'eclat-de-carapace',
 ];
 
@@ -96,7 +97,11 @@ export class Hud {
       `<div class="hearts" title="Vie ${s.hp}/${s.maxHp}">${hearts}</div>` +
       `<div class="row" title="Énergie ${s.energy}/${s.maxEnergy}"><span class="label">Énergie</span>` +
       `<span class="bar"><span style="width:${pct}%"></span></span></div>` +
-      `<div class="row water" title="Arrosoir"><img alt="" src="${iconUrl('goutte')}"><span class="num">${s.water}/${s.waterMax}</span></div>`;
+      `<div class="row water" title="Arrosoir"><img alt="" src="${iconUrl('goutte')}"><span class="num">${s.water}/${s.waterMax}</span>` +
+      (s.meal
+        ? `<span class="meal" title="${esc(`${itemLabel(s.meal, this.content)} : ${this.content.cuisine?.[s.meal]?.description ?? ''} Jusqu'au matin.`)}">${iconHtml(s.meal, 18)}${esc(itemLabel(s.meal, this.content))}</span>`
+        : '') +
+      `</div>`;
     this.energy.classList.toggle('low', pct <= 15);
     this.energy.classList.toggle('hurt', hp <= 30);
   }

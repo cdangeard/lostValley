@@ -10,7 +10,7 @@ import (
 )
 
 // Version is bumped whenever a message changes shape.
-const Version = 5
+const Version = 6
 
 // Directions a player can face or step in.
 const (
@@ -37,6 +37,7 @@ const (
 	TypeChestMove = "chest_move"
 	TypeTalent    = "talent"
 	TypeCraft     = "craft"
+	TypeCook      = "cook"
 )
 
 // Hello is the first message on a connection. PlayerID is a random token the
@@ -130,6 +131,13 @@ type Craft struct {
 	Item string `json:"item"`
 }
 
+// Cook makes Dish at the pot the player faces, from the ingredients in the bag.
+type Cook struct {
+	T    string `json:"t"`
+	Seq  int    `json:"seq"`
+	Dish string `json:"dish"`
+}
+
 // DecodeClient parses a client message into its concrete type.
 func DecodeClient(raw []byte) (any, error) {
 	var head struct {
@@ -158,6 +166,8 @@ func DecodeClient(raw []byte) (any, error) {
 		msg = &Talent{}
 	case TypeCraft:
 		msg = &Craft{}
+	case TypeCook:
+		msg = &Cook{}
 	default:
 		return nil, fmt.Errorf("decode message: unknown type %q", head.T)
 	}
@@ -257,12 +267,13 @@ type ClockView struct {
 
 // StatsView is what a player sees of their own health, energy and watering can.
 type StatsView struct {
-	HP        int `json:"hp"`
-	MaxHP     int `json:"maxHp"`
-	Energy    int `json:"energy"`
-	MaxEnergy int `json:"maxEnergy"`
-	Water     int `json:"water"`
-	WaterMax  int `json:"waterMax"`
+	HP        int    `json:"hp"`
+	MaxHP     int    `json:"maxHp"`
+	Energy    int    `json:"energy"`
+	MaxEnergy int    `json:"maxEnergy"`
+	Water     int    `json:"water"`
+	WaterMax  int    `json:"waterMax"`
+	Meal      string `json:"meal,omitempty"` // the dish eaten today: its bonus lasts until morning
 }
 
 // Tile is a tile coordinate.
@@ -501,6 +512,9 @@ const (
 	NoticeHelp     = "spouse_help"      // Arg: the villager; helped the domain this morning
 	NoticeCrafted  = "crafted"          // Arg: the item
 	NoticeScared   = "scared"           // Arg: the species; you hit it and it no longer trusts you
+	NoticeCooking  = "cooking"          // facing the pot: open the recipe book
+	NoticeCooked   = "cooked"           // Arg: the dish
+	NoticeAte      = "ate"              // Arg: the dish; its bonus lasts until morning
 )
 
 // Notice is a short event for one player's screen. Arg completes some codes.

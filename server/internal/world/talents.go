@@ -185,7 +185,7 @@ func (c *Content) XPForLevel(n int) int {
 // Points is how many talent points p has not spent yet.
 func (p *Player) Points() int { return p.Level - 1 - len(p.Talents) }
 
-func (p *Player) mod(key string) int { return p.mods[key] }
+func (p *Player) mod(key string) int { return p.mods[key] + p.mealMods[key] }
 
 // recomputeMods sums the modifiers of every node p took.
 func (d *Domain) recomputeMods(p *Player) {
