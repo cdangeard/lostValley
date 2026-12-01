@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../assets/data/contenu.json';
 import type { Content } from './content';
-import { NATURE_FRAMES, natureFrame, nodeBlocks, nodeMature } from './nature';
+import { NATURE_FRAMES, TREE_FRAMES, natureFrame, nodeBlocks, nodeMature, shadowSize, treeFrame } from './nature';
 
 const content = raw as Content;
 
@@ -29,5 +29,23 @@ describe('nature', () => {
     expect(nodeBlocks({ kind: 'rocher', stage: 2, depleted: true }, content)).toBe(false);
     expect(nodeBlocks({ kind: 'champignon', stage: 1, depleted: false }, content)).toBe(false);
     expect(nodeMature({ kind: 'champignon', stage: 1, depleted: false }, content)).toBe(true);
+  });
+});
+
+describe('big trees', () => {
+  it('draws the last two stages of oaks and firs big, the rest small', () => {
+    expect(treeFrame({ id: 4, kind: 'arbre', stage: 3, depleted: false })).toBe(TREE_FRAMES.arbre.grown[1]);
+    expect(treeFrame({ id: 4, kind: 'arbre', stage: 2, depleted: false })).toBe(TREE_FRAMES.arbre.young);
+    expect(treeFrame({ id: 4, kind: 'arbre', stage: 1, depleted: false })).toBeUndefined();
+    expect(treeFrame({ id: 4, kind: 'arbre', stage: 3, depleted: true })).toBeUndefined();
+    expect(treeFrame({ id: 7, kind: 'sapin', stage: 3, depleted: false })).toBe(TREE_FRAMES.sapin.grown[1]);
+    expect(treeFrame({ id: 7, kind: 'rocher', stage: 2, depleted: false })).toBeUndefined();
+  });
+
+  it('gives grown trees a wide shadow and seedlings none', () => {
+    expect(shadowSize({ id: 1, kind: 'arbre', stage: 3, depleted: false })).toEqual([44, 14]);
+    expect(shadowSize({ id: 1, kind: 'arbre', stage: 0, depleted: false })).toBeNull();
+    expect(shadowSize({ id: 1, kind: 'arbre', stage: 3, depleted: true })).toEqual([14, 5]);
+    expect(shadowSize({ id: 1, kind: 'fleur-des-pres', stage: 1, depleted: false })).toBeNull();
   });
 });

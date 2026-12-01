@@ -43,6 +43,8 @@ const (
 	tRuinFloor
 	tRuinWall
 	tGrassBlue
+	// The giant tree's trunk, where the valley's first sleeper makes camp.
+	tRoots
 	terrainCount
 )
 
@@ -144,9 +146,12 @@ func main() {
 	flag.Parse()
 
 	rng := rand.New(rand.NewSource(*seed))
-	must(writePNG(filepath.Join(*out, "tiles", "terrain.png"), drawTerrain(rng)))
+	terrain := drawTerrain(rng)
+	must(writePNG(filepath.Join(*out, "tiles", "terrain.png"), terrain))
 	must(writePNG(filepath.Join(*out, "sprites", "entities.png"), drawEntities(rng)))
-	must(writeJSON(filepath.Join(*out, "maps", "valley.json"), buildMap(rng)))
+	m := buildMap(rng)
+	must(writeJSON(filepath.Join(*out, "maps", "valley.json"), m))
+	must(writeScenery(*out, m, terrain))
 	fmt.Println("assets written to", *out)
 }
 
@@ -264,6 +269,7 @@ func drawTerrain(rng *rand.Rand) image.Image {
 	c.rect(tWall, 0, 0, tile, 2, hex("#8f3f2e")) // a strip of roof
 	c.speckle(tWall, r2, 8, hex("#7d5838"))
 	drawWildTerrain(c)
+	drawRoots(c)
 	return c.img
 }
 
@@ -593,11 +599,22 @@ func drawTamable(c canvas) {
 func drawFarm(c canvas) {
 	r := rand.New(rand.NewSource(202))
 
-	// Bed, seen from above: wooden frame, blanket, pillow at the top.
-	c.rect(fBed, 2, 1, 12, 14, hex("#6e4a2b"))
-	c.rect(fBed, 3, 2, 10, 4, hex("#efe6cf"))
-	c.rect(fBed, 3, 6, 10, 8, hex("#3f6e9e"))
-	c.rect(fBed, 3, 6, 10, 1, hex("#5b8ac0"))
+	// Bed: a straw pallet under the giant tree, a wool blanket, a moss pillow.
+	straw, strawD := hex("#c9a95a"), hex("#a88a42")
+	c.rect(fBed, 1, 2, 14, 13, strawD)
+	c.rect(fBed, 2, 2, 12, 12, straw)
+	for _, p := range [][2]int{{1, 4}, {14, 7}, {1, 11}, {14, 12}, {3, 14}, {11, 14}} {
+		c.px(fBed, p[0], p[1], hex("#e0c67a"))
+	}
+	c.rect(fBed, 3, 3, 10, 3, hex("#6f9a48")) // the moss pillow
+	c.rect(fBed, 4, 3, 6, 1, hex("#8fbf5a"))
+	c.rect(fBed, 2, 6, 12, 8, hex("#7a4f8a")) // the blanket, folded back
+	c.rect(fBed, 2, 6, 12, 1, hex("#a57ab5"))
+	c.rect(fBed, 2, 13, 12, 1, hex("#5a3868"))
+	for y := 8; y < 13; y += 2 {
+		c.rect(fBed, 4, y, 8, 1, hex("#8d5f9e"))
+	}
+	c.rect(fBed, 13, 7, 1, 6, hex("#5a3868"))
 
 	// Tilled soil, dry and watered, drawn over the ground.
 	for _, f := range []struct {
@@ -757,7 +774,13 @@ type tiledObject struct {
 	Rotation   float64     `json:"rotation"`
 	Visible    bool        `json:"visible"`
 	Point      bool        `json:"point,omitempty"`
+	Polyline   []tiledPt   `json:"polyline,omitempty"`
 	Properties []tiledProp `json:"properties,omitempty"`
+}
+
+type tiledPt struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 type tiledLayer struct {
@@ -820,8 +843,11 @@ const (
 
 	houseX, houseY, houseW, houseH = 4, 9, 6, 5
 	houseDoorX                     = 7
-	bedX, bedY                     = 5, 10
-	chestX, chestY                 = 8, 10
+	// The giant tree's trunk (blocking), the bed at its foot, the chest
+	// tucked between its roots.
+	giantX, giantY, giantW, giantH = 5, 10, 3, 2
+	bedX, bedY                     = 5, 12
+	chestX, chestY                 = 8, 11
 	// The domain at the start: 12 × 12 tiles around the house.
 	domainX, domainY, domainW, domainH = 2, 8, 12, 12
 )
@@ -969,6 +995,30 @@ func firstValley(rng *rand.Rand) tiledMap {
 		}
 	}
 
+	// No house any more: the old one's ground turns back to meadow around
+	// the giant tree, with the bed and the chest at its foot. Done after the
+	// objects so that their random draws, and so their IDs, stay the same.
+	for y := houseY; y < houseY+houseH; y++ {
+		for x := houseX; x < houseX+houseW; x++ {
+			set(x, y, tGrass)
+		}
+	}
+	for y := giantY; y < giantY+giantH; y++ {
+		for x := giantX; x < giantX+giantW; x++ {
+			set(x, y, tRoots)
+		}
+	}
+	for y := giantY + giantH; y < houseY+houseH; y++ {
+		set(houseDoorX, y, tPath) // a trodden track down to the road
+	}
+	for y := 0; y < mapH; y++ {
+		for x := 0; x < mapW; x++ {
+			if get(x, y) == tWater {
+				riverTiles[[2]int{x, y}] = true
+			}
+		}
+	}
+
 	spawn := tiledObject{ID: nextID, Name: "apparition", Type: "apparition",
 		X: 13 * tile, Y: 15 * tile, Width: tile, Height: tile, Visible: true}
 	nextID++
@@ -977,6 +1027,9 @@ func firstValley(rng *rand.Rand) tiledMap {
 	nextID++
 	chest := tiledObject{ID: nextID, Name: "coffre", Type: "coffre",
 		X: chestX * tile, Y: chestY * tile, Width: tile, Height: tile, Visible: true}
+	nextID++
+	giant := tiledObject{ID: nextID, Name: "arbre-geant", Type: "arbre-geant",
+		X: giantX * tile, Y: giantY * tile, Width: giantW * tile, Height: giantH * tile, Visible: true}
 	nextID++
 	domain := tiledObject{ID: nextID, Name: "domaine", Type: "domaine",
 		X: domainX * tile, Y: domainY * tile, Width: domainW * tile, Height: domainH * tile, Visible: true}
@@ -992,7 +1045,7 @@ func firstValley(rng *rand.Rand) tiledMap {
 		Layers: []tiledLayer{
 			{ID: 1, Name: "sol", Type: "tilelayer", Width: mapW, Height: mapH, Data: ground, Opacity: 1, Visible: true},
 			{ID: 2, Name: "ressources", Type: "objectgroup", DrawOrder: "topdown", Objects: objects, Opacity: 1, Visible: true},
-			{ID: 3, Name: "reperes", Type: "objectgroup", DrawOrder: "topdown", Objects: []tiledObject{spawn, bed, chest, domain}, Opacity: 1, Visible: true},
+			{ID: 3, Name: "reperes", Type: "objectgroup", DrawOrder: "topdown", Objects: []tiledObject{spawn, bed, chest, giant, domain}, Opacity: 1, Visible: true},
 		},
 		Tilesets: []tiledTileset{{
 			FirstGID: 1, Name: "terrain", Image: "../tiles/terrain.png",
