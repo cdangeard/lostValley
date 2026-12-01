@@ -78,24 +78,65 @@ type FaunaSpawn struct {
 	Count   int    `json:"nombre"`
 }
 
-// TamingRules tune how trust is won and what tamed creatures do.
+// TamingRules tune taming and what captured creatures do.
 type TamingRules struct {
-	MaxTrust       int `json:"confianceMax"`
-	AppetiteMins   int `json:"appetitMinutes"`   // game minutes before a creature eats again
-	BaseFollowers  int `json:"compagnonsDeBase"` // creatures that may follow a player before talents
-	FollowerRadius int `json:"rayonCompagnon"`   // a follower fights what comes this close to its player
-	GuardRadius    int `json:"rayonGarde"`       // a guard fights what comes this close to its den
-	NightHour      int `json:"heureNuit"`        // nocturnal creatures come out from this hour until morning
+	Cards          int `json:"cartes"`         // card slots each player has for captured creatures
+	AppetiteMins   int `json:"appetitMinutes"` // game minutes before a creature eats again
+	FollowerRadius int `json:"rayonCompagnon"` // a follower fights what comes this close to its player
+	GuardRadius    int `json:"rayonGarde"`     // a guard fights what comes this close to its den
+	NightHour      int `json:"heureNuit"`      // nocturnal creatures come out from this hour until morning
 }
 
 // TamingDef says how a species is tamed and what it does once tamed.
 type TamingDef struct {
 	Role       string         `json:"role"`              // production, garde or compagnon
 	Habitat    string         `json:"habitat"`           // the building it needs in the domain
-	Diet       map[string]int `json:"regime"`            // item → trust it gives
+	Diet       map[string]int `json:"regime"`            // what it eats, the favourite first (higher)
+	Steps      []TamingStep   `json:"etapes"`            // what to do with it, in order, before capturing it
+	Mimic      []string       `json:"imite,omitempty"`   // the player's actions it copies once summoned
 	Product    string         `json:"produit,omitempty"` // production: what it gives each morning it was fed
 	StockMax   int            `json:"stockMax,omitempty"`
 	Submission float64        `json:"soumission,omitempty"` // hostile species: gives in below this share of its health
+}
+
+// TamingStep is one thing to do with a wild creature to win it over.
+type TamingStep struct {
+	Kind  string   `json:"type"`               // StepSubdue, StepFeed, StepWalk or StepDrink
+	Food  []string `json:"aliments,omitempty"` // StepFeed: what it accepts; empty = its whole regime
+	Tiles int      `json:"cases,omitempty"`    // StepWalk: steps to take with it at your side
+}
+
+// Kinds of taming steps.
+const (
+	StepSubdue = "soumettre" // wear it down without killing it
+	StepFeed   = "nourrir"
+	StepWalk   = "marcher" // walk with it following
+	StepDrink  = "boire"   // bring it next to water
+)
+
+// Actions a summoned creature can copy (TamingDef.Mimic).
+const (
+	MimicTill    = "labourer"
+	MimicWater   = "arroser"
+	MimicSow     = "semer"
+	MimicHarvest = "recolter"
+	MimicMow     = "faucher"
+	MimicChop    = "couper"
+	MimicMine    = "miner"
+	MimicFight   = "combattre"
+)
+
+// Accepts reports whether item does for this feeding step.
+func (s TamingStep) Accepts(item string, diet map[string]int) bool {
+	if len(s.Food) == 0 {
+		return diet[item] > 0
+	}
+	for _, f := range s.Food {
+		if f == item {
+			return true
+		}
+	}
+	return false
 }
 
 // Roles of tamed creatures.
@@ -392,6 +433,34 @@ func (c *Content) check() error {
 		if len(tm.Diet) == 0 {
 			return fmt.Errorf("creature %q: needs a regime to be tamed", id)
 		}
+		if len(tm.Steps) == 0 {
+			if tm.Submission > 0 {
+				tm.Steps = append(tm.Steps, TamingStep{Kind: StepSubdue})
+			}
+			tm.Steps = append(tm.Steps, TamingStep{Kind: StepFeed})
+		}
+		for i, st := range tm.Steps {
+			switch st.Kind {
+			case StepSubdue:
+				if i != 0 || tm.Submission <= 0 {
+					return fmt.Errorf("creature %q: soumettre must come first and needs soumission", id)
+				}
+			case StepFeed, StepDrink:
+			case StepWalk:
+				if st.Tiles <= 0 {
+					return fmt.Errorf("creature %q: marcher needs cases", id)
+				}
+			default:
+				return fmt.Errorf("creature %q: unknown taming step %q", id, st.Kind)
+			}
+		}
+		for _, m := range tm.Mimic {
+			switch m {
+			case MimicTill, MimicWater, MimicSow, MimicHarvest, MimicMow, MimicChop, MimicMine, MimicFight:
+			default:
+				return fmt.Errorf("creature %q: cannot imitate %q", id, m)
+			}
+		}
 		if tm.Role == RoleProduction && (tm.Product == "" || tm.StockMax <= 0) {
 			return fmt.Errorf("creature %q: production needs produit and stockMax", id)
 		}
@@ -401,8 +470,8 @@ func (c *Content) check() error {
 			return fmt.Errorf("unknown creature %q in faune", f.Species)
 		}
 	}
-	if c.Taming.MaxTrust <= 0 {
-		c.Taming.MaxTrust = 100
+	if c.Taming.Cards <= 0 {
+		c.Taming.Cards = 5
 	}
 	if c.Progress.FirstLevelXP <= 0 || c.Progress.MaxLevel <= 1 {
 		return fmt.Errorf("progression: needs xpPremierNiveau and niveauMax")

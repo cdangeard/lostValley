@@ -10,7 +10,7 @@ import (
 )
 
 // Version is bumped whenever a message changes shape.
-const Version = 8
+const Version = 9
 
 // Directions a player can face or step in.
 const (
@@ -38,6 +38,7 @@ const (
 	TypeTalent    = "talent"
 	TypeCraft     = "craft"
 	TypeCook      = "cook"
+	TypeCard      = "card"
 )
 
 // Hello is the first message on a connection. PlayerID is a random token the
@@ -138,6 +139,21 @@ type Cook struct {
 	Dish string `json:"dish"`
 }
 
+// Card operations.
+const (
+	CardSummon  = "invoquer" // bring it out at your side; again to send it back into its card
+	CardRelease = "relacher" // set it free: the slot is empty again
+)
+
+// Card acts on one of the player's creature cards (Slot from 0). Only one
+// creature is out at a time: summoning another sends the first back.
+type Card struct {
+	T    string `json:"t"`
+	Seq  int    `json:"seq"`
+	Slot int    `json:"slot"`
+	Op   string `json:"op"`
+}
+
 // DecodeClient parses a client message into its concrete type.
 func DecodeClient(raw []byte) (any, error) {
 	var head struct {
@@ -168,6 +184,8 @@ func DecodeClient(raw []byte) (any, error) {
 		msg = &Craft{}
 	case TypeCook:
 		msg = &Cook{}
+	case TypeCard:
+		msg = &Card{}
 	default:
 		return nil, fmt.Errorf("decode message: unknown type %q", head.T)
 	}
@@ -197,6 +215,8 @@ const (
 	TypeClaim        = "claim"
 	TypeChest        = "chest"
 	TypeTurn         = "turn"
+	TypeCards        = "cards"
+	TypeMimic        = "mimic"
 	TypeHit          = "hit"
 	TypeProgress     = "progress"
 	TypeDialogue     = "dialogue"
@@ -299,16 +319,23 @@ type CreatureView struct {
 	Wave     bool   `json:"wave,omitempty"` // came with the night wave, after the crops
 	Warn     []Tile `json:"warn,omitempty"`
 	// Taming. Peaceful creatures never attack; a submissive one has given in
-	// and can be fed. Trust fills up to TrustMax, then the creature is tamed.
+	// and can be fed. A wild creature being tamed follows its Tamer and has
+	// done Step of its species' steps (contenu.json etapes); Walked counts the
+	// tiles of the current marcher step. Step = len(etapes): ready to capture.
 	Peaceful   bool   `json:"peaceful,omitempty"`
 	Submissive bool   `json:"submissive,omitempty"`
-	Trust      int    `json:"trust,omitempty"`
-	TrustMax   int    `json:"trustMax,omitempty"`
-	Owner      string `json:"owner,omitempty"` // tamed: the player it is bound to
+	Tamer      string `json:"tamer,omitempty"`
+	TamerName  string `json:"tamerName,omitempty"`
+	Step       int    `json:"step,omitempty"`
+	Walked     int    `json:"walked,omitempty"`
+	WalkNeed   int    `json:"walkNeed,omitempty"` // tiles the current marcher step asks of its tamer
+	Owner      string `json:"owner,omitempty"`    // captured: the player whose card it is
 	OwnerName  string `json:"ownerName,omitempty"`
-	Mode       string `json:"mode,omitempty"`    // tamed: "suit" (follows its player) or "maison" (stays home)
-	Resting    bool   `json:"resting,omitempty"` // tamed and worn out: home until morning
-	Home       int    `json:"home,omitempty"`    // tamed: the ID of the habitat it lives in
+	Card       int    `json:"card,omitempty"`    // captured: its card slot, from 1
+	Mode       string `json:"mode,omitempty"`    // captured: "suit" (summoned) or "maison" (installed in its habitat)
+	Resting    bool   `json:"resting,omitempty"` // installed and worn out: home until morning
+	Home       int    `json:"home,omitempty"`    // installed: the ID of its habitat
+	Job        string `json:"job,omitempty"`     // summoned: the action of its player it keeps repeating
 	// Sated: it ate less than an hour ago and refuses food until SatedUntil
 	// (minute of the day).
 	Sated      bool `json:"sated,omitempty"`
@@ -325,11 +352,47 @@ const (
 	AlertSearching = "cherche"
 )
 
-// Modes of a tamed creature.
+// Modes of a captured creature out of its card.
 const (
-	ModeFollow = "suit"
-	ModeHome   = "maison"
+	ModeFollow = "suit"   // summoned at its player's side
+	ModeHome   = "maison" // installed in its habitat: it produces or guards
 )
+
+// CardView is one of a player's creature cards. Kind is "" for an empty slot.
+type CardView struct {
+	Kind    string `json:"kind,omitempty"`
+	HP      int    `json:"hp,omitempty"`
+	MaxHP   int    `json:"maxHp,omitempty"`
+	Out     string `json:"out,omitempty"`     // "" in the card, ModeFollow or ModeHome
+	Resting bool   `json:"resting,omitempty"` // worn out: cannot be summoned before morning
+	Fed     bool   `json:"fed,omitempty"`     // fed since the last morning
+}
+
+// Cards is sent to a player when their cards change.
+type Cards struct {
+	T     string     `json:"t"`
+	Cards []CardView `json:"cards"`
+}
+
+// Actions a summoned creature copies (Mimic.Action).
+const (
+	MimicTill    = "labourer"
+	MimicWater   = "arroser"
+	MimicSow     = "semer"
+	MimicHarvest = "recolter"
+	MimicMow     = "faucher"
+	MimicChop    = "couper"
+	MimicMine    = "miner"
+)
+
+// Mimic is sent when a summoned creature copies its player's action on X, Y.
+type Mimic struct {
+	T      string `json:"t"`
+	ID     int    `json:"id"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Action string `json:"action"`
+}
 
 // ProgressView is a player's level and talents.
 type ProgressView struct {
@@ -382,6 +445,7 @@ type Welcome struct {
 	Progress  ProgressView   `json:"progress"`
 	Villagers []VillagerView `json:"villagers"` // those who have settled in the valley
 	Bonds     []BondView     `json:"bonds"`     // the player's friendship with each of them
+	Cards     []CardView     `json:"cards"`     // the player's creature cards
 }
 
 // VillagerView is a villager who lives in the valley.
@@ -511,15 +575,21 @@ const (
 	NoticeDried    = "dried"     // rations collected from the drying rack
 	NoticeDrying   = "drying"    // crops hung on the drying rack
 	NoticeLevelUp  = "level_up"  // Arg: the new level; a talent point to spend
-	NoticeFed      = "fed"       // Arg: the species; it trusts you a little more
+	NoticeFed      = "fed"       // Arg: the species
 	NoticeFull     = "not_hungry"
-	NoticeTamed    = "tamed"         // Arg: the species
-	NoticeHabitat  = "needs_habitat" // Arg: the building it needs, free, in the domain
-	NoticeSubdued  = "submissive"    // Arg: the species; it gives in and can be fed
-	NoticeFollow   = "follow"        // Arg: the species
-	NoticeStay     = "stay"          // Arg: the species
-	NoticeTooMany  = "too_many_followers"
-	NoticeTired    = "pet_tired"        // Arg: the species; worn out, back home until morning
+	NoticeTamed    = "tamed"            // Arg: the species; every step done, E captures it
+	NoticeHabitat  = "needs_habitat"    // Arg: the building it needs, free, in the domain
+	NoticeSubdued  = "submissive"       // Arg: the species; it gives in and can be fed
+	NoticeStep     = "taming_step"      // Arg: the species; one more step done
+	NoticeNotYet   = "taming_wait"      // Arg: the species; that is not what it wants now
+	NoticeTaken    = "taming_taken"     // Arg: the player taming it
+	NoticeCaptured = "captured"         // Arg: the species; it is in a card now
+	NoticeNoCard   = "cards_full"       // every card slot is taken
+	NoticeSummoned = "summoned"         // Arg: the species
+	NoticeRecalled = "recalled"         // Arg: the species; back in its card
+	NoticeReleased = "released"         // Arg: the species; set free
+	NoticeHomed    = "installed"        // Arg: the species; installed in its habitat
+	NoticeTired    = "pet_tired"        // Arg: the species; worn out: resting until morning
 	NoticeProduce  = "produce"          // collected what a tamed creature made
 	NoticeArrival  = "villager_arrived" // Arg: the villager; settled in the valley this morning
 	NoticeCouple   = "couple"           // Arg: the villager; accepted the bouquet
@@ -555,8 +625,10 @@ type Creature struct {
 
 // Ways a creature leaves.
 const (
-	GoneKilled = "mort"
-	GoneFled   = "fuite"
+	GoneKilled   = "mort"
+	GoneFled     = "fuite"
+	GoneCaptured = "capture" // captured into a card
+	GoneRecalled = "rappel"  // back into its card
 )
 
 // CreatureGone is sent when a creature dies or runs off.

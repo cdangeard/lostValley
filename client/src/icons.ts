@@ -486,6 +486,9 @@ const SPRITE_FRAMES: Record<string, number> = {
   bram: 49,
   ysolde: 50,
   pimprenelle: 51,
+  'chevre-lichen': 39,
+  'loup-ronce': 40,
+  'hibou-lanterne': 42,
 };
 const SHEET_FRAMES = 81; // frames in entities.png
 

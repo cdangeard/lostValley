@@ -33,11 +33,11 @@ const (
 	ModCan          = "arrosoir"             // watering can size
 	ModDew          = "rosee"                // % chance each morning that your dry seedlings get watered
 	ModSaveEnergy   = "economieEnergie"      // % chance a tool use costs no energy
-	ModTrust        = "confiance"            // % more trust per meal
+	ModTrust        = "confiance"            // % fewer steps to walk when taming
 	ModProduction   = "production"           // % chance a production creature gives double
 	ModPetHP        = "vieCompagnons"        // health of your creatures
 	ModPetDamage    = "degatsCompagnons"     // damage of your creatures
-	ModFollowers    = "compagnons"           // creatures that may follow you at once
+	ModMimicMore    = "imitation"            // more times the summoned creature repeats an action
 	ModMaterials    = "materiaux"            // % chance a tree or rock gives one more
 	ModEnergyMax    = "energieMax"           // energy
 	ModBuildSaving  = "economieConstruction" // % off building costs
@@ -52,7 +52,7 @@ const (
 
 var knownMods = map[string]bool{
 	ModYield: true, ModSeedBack: true, ModMutation: true, ModCan: true, ModDew: true, ModSaveEnergy: true,
-	ModTrust: true, ModProduction: true, ModPetHP: true, ModPetDamage: true, ModFollowers: true,
+	ModTrust: true, ModProduction: true, ModPetHP: true, ModPetDamage: true, ModMimicMore: true,
 	ModMaterials: true, ModEnergyMax: true, ModBuildSaving: true, ModFence: true,
 	ModHPMax: true, ModDodge: true, ModNight: true, ModGreenThumb: true, ModPackLeader: true,
 	"degatsHoue": true, "degatsFaux": true, "degatsHache": true, "degatsPioche": true,
@@ -311,6 +311,6 @@ func (d *Domain) Talent(id, node, op string, now time.Time) Result {
 	d.recomputeMods(p)
 	d.clampStats(p)
 	events = append(events, d.progressEvent(p), d.statsEvent(p), d.playerEvent(p))
-	events = append(events, d.followerLimit(p)...)
+	events = append(events, d.petsAfterTalents(p)...)
 	return Result{OK: true, Events: events}
 }

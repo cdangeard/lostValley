@@ -72,7 +72,7 @@ func TestVillagersArriveOneByOneAsTheDomainGrows(t *testing.T) {
 		t.Fatal("nobody should come to an empty valley")
 	}
 	d.addBuilding(&Building{ID: 1, Kind: BuildingWorkshop, At: Point{5, 0}, W: 2, H: 1})
-	d.creatures[99] = &Creature{ID: 99, Kind: "chevre-lichen", Pos: Point{9, 0}, Owner: "ana"}
+	d.Player("ana").Cards[0] = &Card{Kind: "chevre-lichen", HP: 6}
 	d.minutes += 60
 	d.sleepThrough(t0)
 	if len(d.villagers) != 1 || d.villagers["bram"] == nil {

@@ -69,6 +69,7 @@ type Player struct {
 	XP       int             // total experience
 	Talents  map[string]bool // nodes of the constellation taken, besides the heart
 	mods     map[string]int  // what the talents add up to
+	Cards    []*Card         // captured creatures (nil: empty slot): kept on death
 	Meal     string          // the dish eaten today: its bonus lasts until morning
 	mealMods map[string]int  // that dish's bonus
 	readyAt  time.Time
@@ -147,6 +148,8 @@ type Domain struct {
 	lastTick  time.Time // real time the clock was last advanced to
 	mornings  int       // mornings run since this Domain was created
 	clockStep int       // last half-hour announced to clients
+
+	lastAct *mimicAct // what the player's current action did, for their creature to copy
 }
 
 // NewDomain places the map's resources and returns an empty domain whose
@@ -191,6 +194,7 @@ func (d *Domain) newPlayer(id string) *Player {
 		Tools: append([]string(nil), d.content.StarterTools...), Bag: map[string]int{},
 		Energy: d.content.Energy.Max, HP: d.content.Health.Max, Water: d.content.WateringCanSize,
 		Level: 1, Talents: map[string]bool{}, mods: map[string]int{}}
+	d.cardSlots(p)
 	for k, v := range d.content.StarterBag {
 		p.Bag[k] = v
 	}
@@ -225,7 +229,6 @@ func (d *Domain) Join(id, name string, now time.Time) []Event {
 		events = append(events, d.topUpEdge()...)
 		events = append(events, d.topUpFauna()...)
 	}
-	events = append(events, d.petsRejoin(p)...)
 	return append(events, d.turnEvents()...)
 }
 
@@ -240,6 +243,9 @@ func (d *Domain) Leave(id string, now time.Time) []Event {
 		// Closing the game with a creature at your throat counts as falling.
 		events = append(events, d.knockOut(p)...)
 		d.pendingSleep = false
+	}
+	if c := d.summoned(p); c != nil {
+		events = append(events, d.recall(p, c)...)
 	}
 	p.Online = false
 	p.Sleeping = false
@@ -273,6 +279,7 @@ func (d *Domain) Welcome(id, mapName string) protocol.Welcome {
 		w.Stats = d.stats(p)
 		w.Turn = d.turnView(p)
 		w.Progress = d.progressView(p)
+		w.Cards = d.cardViews(p)
 	}
 	return w
 }
@@ -327,9 +334,10 @@ func (d *Domain) Move(id, dir string, now time.Time) Result {
 		return Result{Reason: ReasonNotYourTurn}
 	}
 	target := p.Pos.Step(dir)
-	if pet := d.creatureAt(target); pet != nil && pet.Owner != "" && d.swapWithPet(p, pet) {
+	if pet := d.creatureAt(target); pet != nil && d.swapWithPet(p, pet) {
 		p.Facing = dir
-		return d.afterAction(p, d.content.Combat.MoveTicks, now, MoveCooldown, []Event{d.playerEvent(p), d.creatureEvent(pet)})
+		events := append([]Event{d.playerEvent(p), d.creatureEvent(pet)}, d.tamingWalk(p)...)
+		return d.afterAction(p, d.content.Combat.MoveTicks, now, MoveCooldown, events)
 	}
 	if !d.Walkable(target) {
 		// Turning to face something is free, even au pas.
@@ -345,6 +353,8 @@ func (d *Domain) Move(id, dir string, now time.Time) Result {
 	events := []Event{d.playerEvent(p)}
 	if !d.engaged(p) {
 		events = append(events, d.petsTrail(p)...)
+	} else {
+		events = append(events, d.tamingWalk(p)...)
 	}
 	return d.afterAction(p, d.content.Combat.MoveTicks, now, MoveCooldown, events)
 }
@@ -387,9 +397,14 @@ func (d *Domain) Use(id, item string, now time.Time) Result {
 	if res, ok := d.ready(p, now); !ok {
 		return res
 	}
+	d.lastAct = nil
 	res := d.use(p, item, now)
 	if !res.OK {
 		return res
+	}
+	if a := d.lastAct; a != nil {
+		d.lastAct = nil
+		res.Events = append(res.Events, d.mimic(p, *a)...)
 	}
 	ticks := 1
 	if p.hasTool(item) {
@@ -444,11 +459,15 @@ func (d *Domain) use(p *Player, item string, now time.Time) Result {
 		return Result{OK: true, Events: []Event{d.chestEvent(p, true)}}
 	}
 	if b := d.bAt[front]; b != nil {
+		if res, ok := d.installAt(p, b); ok {
+			return res
+		}
 		if res, ok := d.useBuilding(p, b, item, now); ok {
 			return res
 		}
 	}
 	if plot := d.plots[front]; plot != nil && d.ripe(plot) {
+		d.did(MimicHarvest, front, "")
 		return Result{OK: true, Events: d.harvest(p, plot)}
 	}
 	// Berries, mushrooms and flowers are picked by hand, whatever is held.
@@ -526,6 +545,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		if p.Energy < cost {
 			return Result{Reason: ReasonExhausted}
 		}
+		d.did(strikeAction(tool), front, "")
 		return Result{OK: true, Events: append(spend(), d.strike(p, r, now)...)}
 	}
 	if r != nil && r.Mature() && r.def.Tool == tool {
@@ -533,6 +553,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		if p.Energy < cost {
 			return Result{Reason: ReasonExhausted}
 		}
+		d.did(strikeAction(tool), front, "")
 		return Result{OK: true, Events: append(spend(), d.strike(p, r, now)...)}
 	}
 
@@ -546,6 +567,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		}
 		np := &Plot{At: front, State: protocol.PlotTilled}
 		d.plots[front] = np
+		d.did(MimicTill, front, "")
 		events := append(spend(), d.plotEvent(np))
 		return Result{OK: true, Events: append(events, d.gainXP(p, XPTill)...)}
 
@@ -564,6 +586,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		}
 		p.Water--
 		plot.Watered = true
+		d.did(MimicWater, front, "")
 		events := append(spend(), d.plotEvent(plot))
 		return Result{OK: true, Events: append(events, d.gainXP(p, XPWater)...)}
 
@@ -574,15 +597,8 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		if p.Energy < cost {
 			return Result{Reason: ReasonExhausted}
 		}
-		events := spend()
-		if plot.State == protocol.PlotWithered {
-			// The dead crop is cut; the soil stays tilled.
-			plot.State, plot.Crop, plot.Growth, plot.Neglect = protocol.PlotTilled, "", 0, 0
-			return Result{OK: true, Events: append(events, d.plotEvent(plot))}
-		}
-		delete(d.plots, front)
-		events = append(events, plotGoneEvent(front))
-		return Result{OK: true, Events: append(events, d.mowYield(p)...)}
+		d.did(MimicMow, front, "")
+		return Result{OK: true, Events: append(spend(), d.mowPlot(p, plot)...)}
 	}
 	return Result{Reason: ReasonNothing}
 }
@@ -600,6 +616,7 @@ func (d *Domain) sow(p *Player, seed string, front Point, now time.Time) Result 
 		return Result{Reason: ReasonNothing}
 	}
 	p.Bag[seed]--
+	d.did(MimicSow, front, seed)
 	plot.State = protocol.PlotCrop
 	plot.Crop = d.content.CropForSeed(seed)
 	plot.Growth = 0
