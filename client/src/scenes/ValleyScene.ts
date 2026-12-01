@@ -25,7 +25,8 @@ import { BUFFER_MS, DirInput } from '../input';
 import { findPath, dirTo } from '../path';
 import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
-import { F_STELE, natureFrame, nodeBlocks } from '../nature';
+import { F_STELE, TREE_FOOT, natureFrame, nodeBlocks, shadowSize, treeFrame } from '../nature';
+import { Scenery } from '../scenery';
 import type { Constellation } from '../talents';
 import { stepsOf, submitBelow, tamable, tamingCard, type TamingContext } from '../taming';
 
@@ -189,7 +190,9 @@ export class ValleyScene extends Phaser.Scene {
   private tools: string[] = [];
   private me = '';
   private players = new Map<string, PlayerSprite>();
-  private resources = new Map<number, { view: ResourceView; sprite: Phaser.GameObjects.Sprite }>();
+  private resources = new Map<number, { view: ResourceView; sprite: Phaser.GameObjects.Sprite; shadow?: Phaser.GameObjects.Image }>();
+  private scenery!: Scenery;
+  private faded = new Set<Phaser.GameObjects.Image | Phaser.GameObjects.Sprite>();
   private plots = new Map<string, PlotSprite>();
   private creatures = new Map<number, CreatureSprite>();
   private bag: Record<string, number> = {};
@@ -235,8 +238,11 @@ export class ValleyScene extends Phaser.Scene {
     const tiles = map.addTilesetImage('terrain', 'terrain');
     if (!tiles) throw new Error('tileset "terrain" missing from the map');
     this.groundLayer = map.createLayer(LAYER_GROUND, tiles, 0, 0)!;
+    // The tiles keep the logic; what shows is the painted scenery.
+    this.groundLayer.setVisible(false);
 
     const markers = map.getObjectLayer(LAYER_MARKERS)?.objects ?? [];
+    this.scenery = new Scenery(this, map, markers);
     for (const [name, frame] of [[MARKER_BED, F_BED], [MARKER_CHEST, F_CHEST]] as const) {
       const o = markers.find((m) => m.name === name);
       if (!o) continue;
@@ -244,13 +250,15 @@ export class ValleyScene extends Phaser.Scene {
       const ty = Math.floor((o.y ?? 0) / TILE);
       if (name === MARKER_BED) this.bedTile = [tx, ty];
       else this.chestTile = [tx, ty];
-      this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', frame).setDepth(ty * TILE + TILE / 2 - 1);
+      this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', frame).setDepth(ty * TILE + TILE / 2 + 0.1);
+      this.scenery.shadow(tx * TILE + TILE / 2 + 1, ty * TILE + TILE - 2, 16, 5);
     }
     for (const o of markers.filter((m) => m.name === MARKER_STELE)) {
       const tx = Math.floor((o.x ?? 0) / TILE);
       const ty = Math.floor((o.y ?? 0) / TILE);
       this.steles.add(`${tx},${ty}`);
       this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', F_STELE).setDepth(ty * TILE + TILE / 2);
+      this.scenery.shadow(tx * TILE + TILE / 2 + 2, ty * TILE + TILE - 2, 14, 5);
     }
     this.claimLayer = this.add.graphics().setDepth(0.6).setVisible(false);
     this.ghost = this.add.graphics().setDepth(1e6 + 1);
@@ -398,7 +406,9 @@ export class ValleyScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.conn.close());
   }
 
-  update(time: number): void {
+  update(time: number, delta: number): void {
+    this.scenery.update(time, delta);
+    this.fadeCrowns();
     const wanted = this.wantedAction(time);
     const fromRoute = this.fromRoute;
     const next = this.pacer.next(time, wanted);
@@ -1508,16 +1518,27 @@ export class ValleyScene extends Phaser.Scene {
       const gone = this.resources.get(view.id);
       if (gone) {
         this.resources.delete(view.id);
+        this.faded.delete(gone.sprite);
         if (this.resourceAt.get(key) === view.id) this.resourceAt.delete(key);
         this.tweens.add({ targets: gone.sprite, alpha: 0, scale: 0.5, duration: 250, onComplete: () => gone.sprite.destroy() });
+        if (gone.shadow) this.tweens.add({ targets: gone.shadow, alpha: 0, duration: 250, onComplete: () => gone.shadow?.destroy() });
       }
       return;
     }
     const x = view.x * TILE + TILE / 2;
-    const y = view.y * TILE + TILE / 2;
+    const depth = view.y * TILE + TILE / 2;
+    // Big trees stand on their trunk's foot, near the bottom of the tile.
+    const big = treeFrame(view);
+    const y = big === undefined ? depth : view.y * TILE + TILE - 2;
     const existing = this.resources.get(view.id);
-    const sprite = existing?.sprite ?? this.add.sprite(x, y, 'entities').setDepth(y);
-    sprite.setFrame(frame);
+    const sprite = existing?.sprite ?? this.add.sprite(x, y, 'entities').setDepth(depth);
+    if (big === undefined) {
+      sprite.setTexture('entities', frame).setOrigin(0.5, 0.5);
+    } else {
+      sprite.setTexture('trees', big).setOrigin(TREE_FOOT.x / TREE_FOOT.w, TREE_FOOT.y / TREE_FOOT.h);
+    }
+    sprite.setPosition(x, y);
+    if (big === undefined) this.faded.delete(sprite);
     if (existing && !view.depleted && view.hits < existing.view.hits) {
       // A strike that did not finish it: a little shake.
       this.tweens.killTweensOf(sprite);
@@ -1526,7 +1547,7 @@ export class ValleyScene extends Phaser.Scene {
     }
     if (existing && view.depleted && !existing.view.depleted) {
       this.tweens.killTweensOf(sprite);
-      sprite.setPosition(x, y).setAlpha(0.4);
+      sprite.setPosition(x, y).setAlpha(0.4).setScale(1);
       this.tweens.add({ targets: sprite, alpha: 1, duration: 250 });
     }
     const grew = existing ? (existing.view.depleted && !view.depleted) || view.stage > existing.view.stage : this.welcomed;
@@ -1536,8 +1557,50 @@ export class ValleyScene extends Phaser.Scene {
       sprite.setPosition(x, y).setScale(0.6, 0.3).setAlpha(1);
       this.tweens.add({ targets: sprite, scaleX: 1, scaleY: 1, duration: 420, ease: 'Back.Out' });
     }
-    this.resources.set(view.id, { view, sprite });
+    // Its shadow on the ground, thrown a little to the south-east.
+    let shadow = existing?.shadow;
+    const size = shadowSize(view);
+    if (size) {
+      shadow ??= this.scenery.shadow(0, 0, 1, 1);
+      shadow.setPosition(x + size[0] / 10, view.y * TILE + TILE - 3).setDisplaySize(size[0], size[1]);
+    } else {
+      shadow?.destroy();
+      shadow = undefined;
+    }
+    this.resources.set(view.id, { view, sprite, shadow });
     this.resourceAt.set(key, view.id);
+  }
+
+  /** Crowns between the camera and the player fade, so nobody is lost behind leaves. */
+  private fadeCrowns(): void {
+    const me = this.players.get(this.me)?.sprite;
+    const near = new Set<Phaser.GameObjects.Image | Phaser.GameObjects.Sprite>();
+    if (me) {
+      const px = me.x;
+      const py = me.y - 4;
+      const tx = Math.floor(me.x / TILE);
+      const ty = Math.floor(me.y / TILE);
+      for (let dy = 1; dy <= 4; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const r = this.resources.get(this.resourceAt.get(`${tx + dx},${ty + dy}`) ?? -1);
+          if (!r || r.sprite.texture.key !== 'trees') continue;
+          const b = r.sprite.getBounds();
+          if (px > b.left + 4 && px < b.right - 4 && py > b.top + 2 && py < b.bottom - 14) near.add(r.sprite);
+        }
+      }
+      for (const t of this.scenery.talls) {
+        if (t.sprite.depth > me.depth && t.crown.contains(px, py)) near.add(t.sprite);
+      }
+    }
+    for (const s of near) this.faded.add(s);
+    for (const s of this.faded) {
+      const want = near.has(s) ? 0.5 : 1;
+      s.alpha += (want - s.alpha) * 0.18;
+      if (want === 1 && s.alpha > 0.98) {
+        s.alpha = 1;
+        this.faded.delete(s);
+      }
+    }
   }
 
   // ---------- plots ----------

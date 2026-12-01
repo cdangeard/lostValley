@@ -381,6 +381,7 @@ func widen(first tiledMap) tiledMap {
 		}
 		for dx := -1; dx <= 2; dx++ {
 			set(riverX+dx, y, tWater)
+			riverTiles[[2]int{riverX + dx, y}] = true
 		}
 		for _, sx := range []int{riverX - 2, riverX + 3} {
 			if get(sx, y) != tWater {
@@ -611,7 +612,8 @@ func widen(first tiledMap) tiledMap {
 		}
 	}
 
-	markers := first.Layers[2].Objects
+	markers := append(first.Layers[2].Objects, riverLine(nextID))
+	nextID++
 	for _, s := range steles {
 		markers = append(markers, tiledObject{ID: nextID, Name: "stele", Type: "stele",
 			X: float64(s.x * tile), Y: float64(s.y * tile), Width: tile, Height: tile, Visible: true,
@@ -677,6 +679,15 @@ func terrainTileset() tiledTileset {
 			{ID: tRuinFloor, Properties: []tiledProp{biome("ruines")}},
 			{ID: tRuinWall, Properties: []tiledProp{blocking}},
 			{ID: tGrassBlue, Properties: []tiledProp{cultivable, biome("prairie")}},
+			{ID: tRoots, Properties: []tiledProp{blocking}},
 		},
+	}
+}
+
+// drawRoots fills the giant tree's trunk tile (the client draws the tree).
+func drawRoots(c canvas) {
+	c.fill(tRoots, hex("#563622"))
+	for y := 2; y < tile; y += 5 {
+		c.rect(tRoots, 0, y, tile, 1, hex("#43291a"))
 	}
 }
