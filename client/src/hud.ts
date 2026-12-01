@@ -1,10 +1,10 @@
 import { formatTime } from './clock';
 import { iconHtml, iconUrl } from './icons';
 import type { Tone } from './target';
-import type { TamingCard } from './taming';
+import { cardTitle, type TamingCard } from './taming';
 import { buildHotbar, buildState, costLabel, itemLabel, type Content, type HotbarSlot } from './content';
 import type { ConnectionState } from './net/Connection';
-import type { ClockView, ProgressView, StatsView, TurnView } from './net/protocol';
+import type { CardView, ClockView, ProgressView, StatsView, TurnView } from './net/protocol';
 import { levelProgress } from './talents';
 
 const ITEM_ORDER = [
@@ -32,6 +32,10 @@ export class Hud {
   private readonly hint = document.getElementById('hint')!;
   private readonly keysPanel = document.getElementById('keys')!;
   private readonly fiche = document.getElementById('fiche')!;
+  private readonly cardsBar = document.getElementById('cartes')!;
+  private cards: CardView[] = [];
+  private releaseAsk = -1; // the slot whose release waits for a second right click
+  private releaseTimer = 0;
   private ficheKey = '';
   private hintKey = '';
   private built = new Set<string>();
@@ -48,7 +52,31 @@ export class Hud {
     private readonly onPick: (index: number) => void,
     private readonly onBuildPick: (kind: string) => void,
     private readonly onChest: (op: 'deposer' | 'prendre', item: string) => void,
+    private readonly onCard: (slot: number, op: 'invoquer' | 'relacher') => void = () => {},
   ) {
+    this.cardsBar.addEventListener('click', (ev) => {
+      const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-card]');
+      if (el && this.cards[Number(el.dataset.card)]?.kind) this.onCard(Number(el.dataset.card), 'invoquer');
+    });
+    this.cardsBar.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-card]');
+      const slot = el ? Number(el.dataset.card) : -1;
+      if (slot < 0 || !this.cards[slot]?.kind) return;
+      if (this.releaseAsk === slot) {
+        this.releaseAsk = -1;
+        this.onCard(slot, 'relacher');
+      } else {
+        this.releaseAsk = slot;
+        window.clearTimeout(this.releaseTimer);
+        this.releaseTimer = window.setTimeout(() => {
+          this.releaseAsk = -1;
+          this.renderCards();
+        }, 3000);
+        this.say('Clic droit encore une fois pour la relâcher pour de bon.');
+      }
+      this.renderCards();
+    });
     this.hotbar.addEventListener('click', (ev) => {
       const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-slot]');
       if (el) this.onPick(Number(el.dataset.slot));
@@ -297,26 +325,60 @@ export class Hud {
     const steps = card.steps
       .map((s, i) => `<li class="${s.state}"><span class="mark">${mark[s.state]}</span><span>${i + 1}. ${esc(s.text)}</span></li>`)
       .join('');
-    const trust = card.trust
-      ? `<div class="trust" title="Confiance ${card.trust.value}/${card.trust.max}"><span class="label">Confiance</span>` +
-        `<span class="bar"><span style="width:${Math.round((100 * card.trust.value) / card.trust.max)}%"></span></span>` +
-        `<span class="num">${card.trust.value}/${card.trust.max}</span></div>`
+    const progress = card.progress
+      ? `<div class="trust" title="Étapes ${card.progress.value}/${card.progress.max}"><span class="label">Étapes</span>` +
+        `<span class="bar"><span style="width:${Math.round((100 * card.progress.value) / Math.max(1, card.progress.max))}%"></span></span>` +
+        `<span class="num">${card.progress.value}/${card.progress.max}</span></div>`
       : '';
     const diet = card.diet
       .map(
         (d) =>
-          `<span class="food${d.have ? '' : ' none'}${d.inHand ? ' hand' : ''}" title="${esc(d.label)} : +${d.gain} confiance">` +
+          `<span class="food${d.have ? '' : ' none'}${d.inHand ? ' hand' : ''}${d.wanted ? ' wanted' : ''}" title="${esc(d.label)}">` +
           `${iconHtml(d.item, 18)}<span class="n">${d.have}</span></span>`,
       )
       .join('');
     this.fiche.innerHTML =
       `<div class="head"><b>${esc(card.name)}</b><span class="role">${esc(card.role)}</span></div>` +
       `<div class="what">${esc(card.roleText)}</div>` +
+      (card.mimic ? `<div class="mimic"><span class="label">Imite</span> ${esc(card.mimic)}</div>` : '') +
       `<div class="status">${esc(card.status)} <span class="mood">${esc(card.mood)}</span></div>` +
-      trust +
+      progress +
       (steps ? `<ol>${steps}</ol>` : '') +
       `<div class="diet"><span class="label">Elle mange</span>${diet}</div>` +
       `<div class="next">${esc(card.hint)}</div>`;
+  }
+
+  // ---------- creature cards ----------
+
+  /** The player's creature cards, under the hotbar's left. */
+  setCards(cards: CardView[]): void {
+    this.cards = cards;
+    this.renderCards();
+  }
+
+  private renderCards(): void {
+    this.cardsBar.replaceChildren(
+      ...this.cards.map((c, i) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'carte';
+        el.dataset.card = String(i);
+        el.title = cardTitle(c, i, this.content);
+        if (!c.kind) el.classList.add('vide');
+        if (c.out === 'suit') el.classList.add('dehors');
+        if (c.out === 'maison') el.classList.add('abri');
+        if (c.resting) el.classList.add('epuisee');
+        if (this.releaseAsk === i) el.classList.add('relacher');
+        const hp = c.kind && c.maxHp ? Math.round((100 * (c.hp ?? 0)) / c.maxHp) : 0;
+        el.innerHTML =
+          `<span class="key">⇧${i + 1}</span>` +
+          (c.kind
+            ? `${iconHtml(c.kind, 32)}<span class="pv"><span style="width:${hp}%"></span></span>` +
+              (c.out === 'maison' ? '<span class="etat">abri</span>' : c.resting ? '<span class="etat">zZ</span>' : '')
+            : '');
+        return el;
+      }),
+    );
   }
 
   toggleKeys(show = !this.keysPanel.classList.contains('show')): void {

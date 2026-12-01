@@ -416,7 +416,7 @@ func (d *Domain) wantsToCome(def VillagerDef) bool {
 	if a.DomainMin > 0 && d.claimSize() < a.DomainMin {
 		return false
 	}
-	if a.Tamed > 0 && d.tamedCount() < a.Tamed {
+	if a.Tamed > 0 && d.cardCount() < a.Tamed {
 		return false
 	}
 	return true
@@ -531,6 +531,13 @@ func (d *Domain) spouseHelp(v *Villager) []Event {
 			if c.Owner != "" && !c.Fed {
 				c.Fed = true
 				events = append(events, d.creatureEvent(c))
+			}
+		}
+		for _, p := range d.sortedPlayers() {
+			for _, card := range p.Cards {
+				if card != nil && card.Out == "" {
+					card.Fed = true
+				}
 			}
 		}
 	}

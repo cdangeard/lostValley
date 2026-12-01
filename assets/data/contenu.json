@@ -145,6 +145,13 @@
       "apprivoisement": {
         "role": "production", "habitat": "enclos",
         "regime": { "ble": 34, "feve": 20 },
+        "etapes": [
+          { "type": "nourrir" },
+          { "type": "marcher", "cases": 10 },
+          { "type": "nourrir" },
+          { "type": "boire" }
+        ],
+        "imite": ["faucher", "recolter"],
         "produit": "lait-de-chevre", "stockMax": 3
       }
     },
@@ -155,7 +162,13 @@
       "butin": { "plume-noire": 1 },
       "apprivoisement": {
         "role": "compagnon", "habitat": "nichoir",
-        "regime": { "dent-de-rongeur": 34, "feve": 15 }
+        "regime": { "dent-de-rongeur": 34, "feve": 15 },
+        "etapes": [
+          { "type": "nourrir", "aliments": ["dent-de-rongeur"] },
+          { "type": "marcher", "cases": 8 },
+          { "type": "nourrir" }
+        ],
+        "imite": ["arroser", "semer", "combattre"]
       }
     },
     "loup-ronce": {
@@ -167,7 +180,15 @@
       "apprivoisement": {
         "role": "garde", "habitat": "taniere",
         "regime": { "ration": 50, "navet": 20, "dent-de-rongeur": 20 },
-        "soumission": 0.34
+        "soumission": 0.34,
+        "etapes": [
+          { "type": "soumettre" },
+          { "type": "nourrir", "aliments": ["ration"] },
+          { "type": "marcher", "cases": 15 },
+          { "type": "nourrir" },
+          { "type": "boire" }
+        ],
+        "imite": ["combattre", "couper"]
       }
     }
   },
@@ -181,9 +202,8 @@
     { "espece": "hibou-lanterne", "nombre": 1 }
   ],
   "apprivoisement": {
-    "confianceMax": 100,
+    "cartes": 5,
     "appetitMinutes": 60,
-    "compagnonsDeBase": 1,
     "rayonCompagnon": 4,
     "rayonGarde": 6,
     "heureNuit": 18

@@ -2,38 +2,35 @@ package world
 
 import (
 	"math"
-	"sort"
 	"strconv"
 
 	"github.com/cdangeard/lostvalley/server/internal/protocol"
 )
 
-// Taming. Creatures are not caught: they are won over.
+// Taming. Creatures are won over step by step, then captured in a card.
 //
 // Some species of the forest (the "faune" in contenu.json) can be tamed.
-// Feeding one something it likes raises its trust; a meal at most every
-// appetitMinutes game minutes. Hostile species must first be worn down
-// without being killed: below their soumission share of health they give in
-// and stop fighting, and only then accept food. Hitting a calm creature
-// makes it forget the trust it had.
+// Each has its steps (etapes), done in order: wear it down without killing
+// it (soumettre, hostile species only), give it something it eats (nourrir),
+// walk a number of tiles with it at your side (marcher), bring it to water
+// (boire). From its first step on it follows the player taming it. Hitting
+// a calm creature makes it forget the steps done (a subdued one stays
+// subdued). Once every step is done, E captures it into the first free card.
 //
-// When trust is full, the creature binds to the player who fed it, as long
-// as the domain has a free habitat for it (an enclos, a tanière, a nichoir).
-// Then it has a role:
-//   - production: each morning after a day it was fed, it leaves something
-//     in its habitat (E on the habitat to collect);
-//   - garde: it stays by its den and fights what comes within rayonGarde;
-//   - compagnon: it follows its player and fights what comes within
-//     rayonCompagnon of them.
-//
-// E (whatever is in hand, except its food) on your own creature tells it to
-// follow you or to go home; only so many may follow at once (compagnons). A
-// tamed creature never dies: worn out, it goes home to rest until morning.
+// A player has a few card slots (cartes). Shift+number summons the creature
+// of a card at their side; only one is out at a time, and summoning it again
+// sends it back. A summoned creature copies some of its player's actions on
+// a neighbouring tile (imite: mowing, harvesting, watering…), and fights
+// beside them if combattre is one of them. Led to its habitat, E installs it
+// there instead: a production creature fed during the day leaves something
+// in it each morning, a guard watches over it. A captured creature never
+// dies: worn out, it rests until morning.
 
 // Reasons specific to taming.
 const (
 	ReasonNotHungry  = "not_hungry"
 	ReasonGreenThumb = "green_thumb" // Main verte: the watering can no longer waters
+	ReasonTired      = "tired"       // that creature is worn out until morning
 )
 
 func toolSuffix(tool string) string {
@@ -98,36 +95,43 @@ func (d *Domain) petNear(at Point, r int) *Creature {
 	return best
 }
 
-func (d *Domain) followers(p *Player) []*Creature {
-	var out []*Creature
+// summoned is the creature p has out at their side, or nil.
+func (d *Domain) summoned(p *Player) *Creature {
 	for _, c := range d.sortedCreatures() {
 		if c.Owner == p.ID && c.Mode == protocol.ModeFollow {
+			return c
+		}
+	}
+	return nil
+}
+
+// trailers are the creatures that walk with p: the one summoned, and the
+// wild ones p is taming.
+func (d *Domain) trailers(p *Player) []*Creature {
+	var out []*Creature
+	for _, c := range d.sortedCreatures() {
+		if (c.Owner == p.ID && c.Mode == protocol.ModeFollow) || d.tamerOf(c) == p {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-func (d *Domain) followerMax(p *Player) int {
-	return d.content.Taming.BaseFollowers + p.mod(ModFollowers)
-}
-
-// followerLimit sends home the followers beyond what p may lead now.
-func (d *Domain) followerLimit(p *Player) []Event {
+// petsAfterTalents keeps captured creatures' health within what p's talents allow.
+func (d *Domain) petsAfterTalents(p *Player) []Event {
 	var events []Event
-	f := d.followers(p)
-	for i := d.followerMax(p); i < len(f); i++ {
-		f[i].Mode = protocol.ModeHome
-		events = append(events, d.creatureEvent(f[i]))
-	}
-	// Talents may have changed their health too.
 	for _, c := range d.sortedCreatures() {
 		if c.Owner == p.ID && c.HP > d.creatureMaxHP(c) {
 			c.HP = d.creatureMaxHP(c)
 			events = append(events, d.creatureEvent(c))
 		}
 	}
-	return events
+	for _, card := range p.Cards {
+		if card != nil && card.Out == "" {
+			card.HP = min(card.HP, d.content.Creatures[card.Kind].HP+p.mod(ModPetHP))
+		}
+	}
+	return append(events, d.cardsEvent(p))
 }
 
 func notice(to, code, arg string) Event {
@@ -140,70 +144,200 @@ func notice(to, code, arg string) Event {
 // so the rest of Use goes on.
 func (d *Domain) useOnCreature(p *Player, c *Creature, item string) (Result, bool) {
 	tm := d.cdef(c).Taming
-	if c.Owner == p.ID {
-		if tm != nil && tm.Diet[item] > 0 && p.Bag[item] > 0 {
-			return d.feedPet(p, c, item), true
-		}
-		return d.toggleFollow(p, c), true
-	}
-	if c.Owner != "" || tm == nil || tm.Diet[item] <= 0 || p.Bag[item] <= 0 || d.hostile(c) {
+	if tm == nil {
 		return Result{}, false
 	}
-	return d.feedWild(p, c, item), true
+	if c.Owner == p.ID {
+		if tm.Diet[item] > 0 && p.Bag[item] > 0 {
+			return d.feedPet(p, c, item), true
+		}
+		if c.Mode == protocol.ModeHome {
+			return d.summon(p, c.Card), true // it leaves its habitat to come along
+		}
+		return Result{}, false
+	}
+	if c.Owner != "" || d.hostile(c) {
+		return Result{}, false
+	}
+	return d.tameWild(p, c, item)
 }
 
 func (d *Domain) hungry(c *Creature) bool {
 	return c.ateAt == 0 || d.minutes-c.ateAt >= float64(d.content.Taming.AppetiteMins)
 }
 
-// feedWild gives a wild creature a meal: it trusts the player a little more,
-// and once trust is full and a habitat is free, it is tamed.
-func (d *Domain) feedWild(p *Player, c *Creature, item string) Result {
+// tamingStep is the step c is at, or nil when every step is done.
+func (d *Domain) tamingStep(c *Creature) *TamingStep {
 	tm := d.cdef(c).Taming
-	maxTrust := d.content.Taming.MaxTrust
-	if c.Trust >= maxTrust {
-		return d.bond(p, c)
+	if tm == nil || c.Step >= len(tm.Steps) {
+		return nil
 	}
-	if !d.hungry(c) {
-		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeFull, c.Kind)}}
-	}
-	p.Bag[item]--
-	c.ateAt, c.hungerBack = d.minutes, false
-	gain := tm.Diet[item] * (100 + p.mod(ModTrust)) / 100
-	c.Trust = min(maxTrust, c.Trust+gain)
-	events := []Event{d.bagEvent(p), d.creatureEvent(c)}
-	events = append(events, d.gainXP(p, XPFeed)...)
-	if c.Trust >= maxTrust {
-		res := d.bond(p, c)
-		return Result{OK: true, Events: append(events, res.Events...)}
-	}
-	return Result{OK: true, Events: append(events, notice(p.ID, protocol.NoticeFed, c.Kind))}
+	return &tm.Steps[c.Step]
 }
 
-// bond ties a creature whose trust is full to p, if a habitat is free.
-func (d *Domain) bond(p *Player, c *Creature) Result {
+// firstStep is where a calm creature's taming starts over: a subdued one
+// stays subdued.
+func (d *Domain) firstStep(c *Creature) int {
+	if st := d.cdef(c).Taming.Steps; len(st) > 0 && st[0].Kind == StepSubdue && c.Submissive {
+		return 1
+	}
+	return 0
+}
+
+// tameWild is E on a calm wild creature: the next step if it is a meal it
+// accepts, or the capture once every step is done.
+func (d *Domain) tameWild(p *Player, c *Creature, item string) (Result, bool) {
 	tm := d.cdef(c).Taming
-	home := d.freeHabitat(tm.Habitat)
-	if home == nil {
-		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeHabitat, tm.Habitat)}}
+	if c.Tamer != "" && c.Tamer != p.ID {
+		if t := d.players[c.Tamer]; t != nil && t.Online {
+			return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeTaken, t.Name)}}, true
+		}
+		// Whoever started left: it is anyone's to win over again.
+		c.Tamer, c.Step, c.Walked = "", d.firstStep(c), 0
 	}
-	c.Owner, c.Home, c.Fauna, c.Submissive, c.Trust = p.ID, home.ID, false, false, 0
-	c.Warn, c.Burrowed, c.Stunned = nil, false, false
-	c.Prey, c.Alert, c.roamTo = "", "", nil
-	c.HP = d.creatureMaxHP(c)
-	c.Mode = protocol.ModeHome
-	if tm.Role == RoleCompanion && len(d.followers(p)) < d.followerMax(p) {
-		c.Mode = protocol.ModeFollow
+	st := d.tamingStep(c)
+	if st == nil {
+		return d.capture(p, c), true
 	}
-	c.readyAt = d.ct + 1
-	if c.Mode == protocol.ModeHome {
-		d.teleport(c, d.homeSpot(c))
+	if st.Kind == StepFeed && st.Accepts(item, tm.Diet) && p.Bag[item] > 0 {
+		p.Bag[item]--
+		c.ateAt, c.hungerBack = d.minutes, false
+		events := append([]Event{d.bagEvent(p)}, d.gainXP(p, XPFeed)...)
+		return Result{OK: true, Events: append(events, d.advanceTaming(p, c)...)}, true
 	}
-	events := []Event{d.creatureEvent(c), notice(p.ID, protocol.NoticeTamed, c.Kind)}
+	if item == "" || tm.Diet[item] > 0 {
+		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeNotYet, c.Kind)}}, true
+	}
+	return Result{}, false
+}
+
+// advanceTaming marks c's current step done by p.
+func (d *Domain) advanceTaming(p *Player, c *Creature) []Event {
+	c.Step++
+	c.Walked = 0
+	c.Tamer = p.ID
+	code := protocol.NoticeStep
+	if d.tamingStep(c) == nil {
+		code = protocol.NoticeTamed
+	}
+	return []Event{d.creatureEvent(c), notice(p.ID, code, c.Kind)}
+}
+
+// walkNeeded is how many tiles p must walk for a marcher step; talents shorten it.
+func (d *Domain) walkNeeded(p *Player, st *TamingStep) int {
+	return max(1, st.Tiles*(100-min(90, p.mod(ModTrust)))/100)
+}
+
+// tamingWalk counts p's step for the creatures p is taming that walk by
+// their side, and checks whether they were brought to water.
+func (d *Domain) tamingWalk(p *Player) []Event {
+	var events []Event
+	for _, c := range d.sortedCreatures() {
+		if c.Tamer != p.ID || c.Owner != "" {
+			continue
+		}
+		if st := d.tamingStep(c); st != nil && st.Kind == StepWalk && cheb(c.Pos, p.Pos) <= 3 {
+			c.Walked++
+			if c.Walked >= d.walkNeeded(p, st) {
+				events = append(events, d.advanceTaming(p, c)...)
+			} else {
+				events = append(events, d.creatureEvent(c))
+			}
+		}
+		events = append(events, d.tamingDrink(c)...)
+	}
+	return events
+}
+
+// tamingDrink is a creature being tamed reaching water: it drinks.
+func (d *Domain) tamingDrink(c *Creature) []Event {
+	st := d.tamingStep(c)
+	t := d.players[c.Tamer]
+	if st == nil || st.Kind != StepDrink || t == nil || !d.nearWater(c.Pos) {
+		return nil
+	}
+	return d.advanceTaming(t, c)
+}
+
+// wantsWater reports whether c, being tamed by p and due to drink, sees
+// water by p's side that it has not reached yet.
+func (d *Domain) wantsWater(c *Creature, p *Player) bool {
+	st := d.tamingStep(c)
+	return st != nil && st.Kind == StepDrink && c.Tamer == p.ID && !d.nearWater(c.Pos) && len(d.waterSpots(c, p)) > 0
+}
+
+// waterSpots are the tiles by p where c could stand and drink.
+func (d *Domain) waterSpots(c *Creature, p *Player) map[Point]bool {
+	spots := map[Point]bool{}
+	for y := p.Pos.Y - 2; y <= p.Pos.Y+2; y++ {
+		for x := p.Pos.X - 2; x <= p.Pos.X+2; x++ {
+			t := Point{x, y}
+			if t != p.Pos && d.standable(c, t) && !d.Map.Blocked(t) && d.nearWater(t) {
+				spots[t] = true
+			}
+		}
+	}
+	return spots
+}
+
+func (d *Domain) nearWater(at Point) bool {
+	for y := at.Y - 1; y <= at.Y+1; y++ {
+		for x := at.X - 1; x <= at.X+1; x++ {
+			if d.Map.Water(Point{x, y}) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tamerOf is the online player a wild creature is following while being
+// tamed, if they are not too far.
+func (d *Domain) tamerOf(c *Creature) *Player {
+	if c.Tamer == "" || c.Owner != "" {
+		return nil
+	}
+	t := d.players[c.Tamer]
+	if t == nil || !d.awake(t) || cheb(c.Pos, t.Pos) > 2*followDistance {
+		return nil
+	}
+	return t
+}
+
+// tamingFollow is the turn of a wild creature being tamed: it keeps close
+// to its tamer. ok is false when it has nobody to follow.
+func (d *Domain) tamingFollow(c *Creature) ([]Event, bool) {
+	t := d.tamerOf(c)
+	if t == nil {
+		return nil, false
+	}
+	c.readyAt = d.ct + d.cdef(c).MoveTicks
+	goals := followSpots(t)
+	if d.wantsWater(c, t) {
+		goals = d.waterSpots(c, t)
+	} else if cheb(c.Pos, t.Pos) <= 2 {
+		return nil, true
+	}
+	if step, reached, ok := d.pathStep(c, goals, false); ok && reached {
+		events := d.moveCreature(c, step)
+		return append(events, d.tamingDrink(c)...), true
+	}
+	return nil, true
+}
+
+// capture puts a creature whose steps are all done into p's first free card.
+func (d *Domain) capture(p *Player, c *Creature) Result {
+	slot := d.freeCard(p)
+	if slot < 0 {
+		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeNoCard, "")}}
+	}
+	maxHP := d.content.Creatures[c.Kind].HP + p.mod(ModPetHP)
+	p.Cards[slot] = &Card{Kind: c.Kind, HP: maxHP}
+	events := []Event{d.removeCreature(c, protocol.GoneCaptured), d.cardsEvent(p), notice(p.ID, protocol.NoticeCaptured, c.Kind)}
 	return Result{OK: true, Events: append(events, d.gainXP(p, XPTame)...)}
 }
 
-// feedPet keeps a tamed creature happy: a production creature only gives
+// feedPet keeps a captured creature happy: a production creature only gives
 // something the morning after a day it was fed. A meal also heals.
 func (d *Domain) feedPet(p *Player, c *Creature, item string) Result {
 	if !d.hungry(c) {
@@ -217,31 +351,15 @@ func (d *Domain) feedPet(p *Player, c *Creature, item string) Result {
 	return Result{OK: true, Events: append(events, d.gainXP(p, XPFeed)...)}
 }
 
-func (d *Domain) toggleFollow(p *Player, c *Creature) Result {
-	if c.Mode == protocol.ModeFollow {
-		c.Mode = protocol.ModeHome
-		return Result{OK: true, Events: []Event{d.creatureEvent(c), notice(p.ID, protocol.NoticeStay, c.Kind)}}
-	}
-	if d.cdef(c).Taming.Role == RoleProduction {
-		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeStay, c.Kind)}} // it stays by its pen
-	}
-	if len(d.followers(p)) >= d.followerMax(p) {
-		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeTooMany, strconv.Itoa(d.followerMax(p)))}}
-	}
-	c.Mode = protocol.ModeFollow
-	c.Resting = false
-	return Result{OK: true, Events: []Event{d.creatureEvent(c), notice(p.ID, protocol.NoticeFollow, c.Kind)}}
-}
-
-// afterHit is what a blow that did not kill does to a creature's trust.
+// afterHit is what a blow that did not kill does to a wild creature's taming.
 func (d *Domain) afterHit(p *Player, c *Creature, dmg int) []Event {
 	tm := d.cdef(c).Taming
 	if tm == nil || c.Owner != "" {
 		return nil
 	}
-	if !d.hostile(c) && !c.Submissive {
-		if c.Trust > 0 {
-			c.Trust = 0
+	if !d.hostile(c) {
+		if first := d.firstStep(c); c.Step > first || c.Tamer != "" {
+			c.Step, c.Walked, c.Tamer = first, 0, ""
 			return []Event{notice(p.ID, protocol.NoticeScared, c.Kind)}
 		}
 		return nil
@@ -250,15 +368,19 @@ func (d *Domain) afterHit(p *Player, c *Creature, dmg int) []Event {
 		c.Submissive = true
 		c.Warn = nil
 		c.Prey, c.Alert = "", ""
-		return []Event{notice(p.ID, protocol.NoticeSubdued, c.Kind)}
+		events := []Event{notice(p.ID, protocol.NoticeSubdued, c.Kind)}
+		if st := d.tamingStep(c); st != nil && st.Kind == StepSubdue {
+			c.Step, c.Tamer = c.Step+1, p.ID
+		}
+		return events
 	}
 	return nil
 }
 
-// swapWithPet lets a player walk through a tamed creature: they trade
+// swapWithPet lets a player walk through a captured creature, or one they are taming: they trade
 // places, so a companion never stands in the way.
 func (d *Domain) swapWithPet(p *Player, pet *Creature) bool {
-	if pet.Owner == "" {
+	if pet.Owner == "" && pet.Tamer != p.ID {
 		return false
 	}
 	target := pet.Pos
@@ -303,29 +425,37 @@ func behind(o *Player) Point {
 // followDistance: past it, a follower that fell behind catches up off screen.
 const followDistance = 8
 
-// petsTrail is followers keeping up with their player's step outside
-// combat: they walk behind at once, instead of waiting for their turn.
+// petsTrail is the creatures walking with p keeping up with their step
+// outside combat: they walk behind at once, instead of waiting for their
+// turn. Then the steps walked with creatures being tamed are counted.
 func (d *Domain) petsTrail(p *Player) []Event {
 	var events []Event
-	for _, c := range d.followers(p) {
+	for _, c := range d.trailers(p) {
 		if c.Resting || len(c.Warn) > 0 || d.foeNear(p.Pos, d.content.Taming.FollowerRadius) != nil {
 			continue
 		}
 		dist := cheb(c.Pos, p.Pos)
+		if c.job != nil && dist <= mimicRadius+1 {
+			continue // busy with its job nearby
+		}
 		switch {
 		case dist > followDistance:
 			d.teleport(c, behind(p))
 			events = append(events, d.creatureEvent(c))
+		case d.wantsWater(c, p):
+			if step, reached, ok := d.pathStep(c, d.waterSpots(c, p), false); ok && reached {
+				events = append(events, d.moveCreature(c, step)...)
+			}
 		case dist > 2:
 			if step, reached, ok := d.pathStep(c, followSpots(p), false); ok && reached {
 				events = append(events, d.moveCreature(c, step)...)
 			}
 		}
 	}
-	return events
+	return append(events, d.tamingWalk(p)...)
 }
 
-// ---------- tamed creatures ----------
+// ---------- captured creatures out of their card ----------
 
 // homeSpot is where a tamed creature stays: by its habitat, or by the bed.
 func (d *Domain) homeSpot(c *Creature) Point {
@@ -385,35 +515,29 @@ func (d *Domain) teleport(c *Creature, near Point) {
 	}
 }
 
-// petAct is a tamed creature's turn.
+// petAct is a captured creature's turn, summoned or installed.
 func (d *Domain) petAct(c *Creature) []Event {
 	def := d.cdef(c)
 	o := d.players[c.Owner]
 	c.readyAt = d.ct + def.MoveTicks
-	home := d.homeSpot(c)
-	if c.Resting {
-		if c.Pos != home && cheb(c.Pos, home) > 1 {
-			d.teleport(c, home)
-			return []Event{d.creatureEvent(c)}
-		}
-		c.readyAt = d.ct + 4
+	if o == nil {
 		return nil
 	}
-	following := c.Mode == protocol.ModeFollow && o != nil && o.Online
-	anchor, radius := home, 0
-	switch {
-	case following:
-		anchor, radius = o.Pos, d.content.Taming.FollowerRadius
-	case def.Taming.Role == RoleGuard:
-		radius = d.content.Taming.GuardRadius
-	}
-	if radius > 0 {
-		if foe := d.foeNear(anchor, radius); foe != nil {
-			return d.petFight(c, foe)
+	if c.Mode == protocol.ModeFollow {
+		if !d.awake(o) {
+			return d.recall(o, c)
 		}
-	}
-	if following {
+		if d.canMimic(c, MimicFight) {
+			if foe := d.foeNear(o.Pos, d.content.Taming.FollowerRadius); foe != nil {
+				return d.petFight(c, foe)
+			}
+		}
 		dist := cheb(c.Pos, o.Pos)
+		if dist <= mimicRadius+1 {
+			if events, ok := d.mimicTurn(o, c); ok {
+				return events
+			}
+		}
 		switch {
 		case dist > followDistance:
 			d.teleport(c, behind(o))
@@ -423,6 +547,24 @@ func (d *Domain) petAct(c *Creature) []Event {
 		}
 		c.readyAt = d.ct + 1
 		return nil
+	}
+	// Installed in its habitat.
+	if b := d.buildings[c.Home]; b == nil || b.Kind != def.Taming.Habitat {
+		return d.recall(o, c) // its habitat is gone: back in its card
+	}
+	home := d.homeSpot(c)
+	if c.Resting {
+		if c.Pos != home && cheb(c.Pos, home) > 1 {
+			d.teleport(c, home)
+			return []Event{d.creatureEvent(c)}
+		}
+		c.readyAt = d.ct + 4
+		return nil
+	}
+	if def.Taming.Role == RoleGuard {
+		if foe := d.foeNear(home, d.content.Taming.GuardRadius); foe != nil {
+			return d.petFight(c, foe)
+		}
 	}
 	if cheb(c.Pos, home) > 2 {
 		goals := adjacentGoals(home)
@@ -512,22 +654,28 @@ func (d *Domain) petStrike(c, target *Creature) []Event {
 	return append(events, d.removeCreature(target, protocol.GoneKilled))
 }
 
-// hurtPet is a blow on a tamed creature. Worn out, it goes home to rest.
+// hurtPet is a blow on a captured creature. Worn out, a summoned one goes
+// back into its card, an installed one rests at home, until morning.
 func (d *Domain) hurtPet(c *Creature, dmg int) []Event {
 	c.HP -= dmg
 	events := []Event{{Msg: protocol.Hit{T: protocol.TypeHit, Target: protocol.HitCreature, ID: strconv.Itoa(c.ID), X: c.Pos.X, Y: c.Pos.Y, Amount: dmg}}}
-	if c.HP <= 0 {
-		c.HP = 1
-		c.Resting = true
-		c.Warn = nil
-		d.teleport(c, d.homeSpot(c))
-		events = append(events, notice(c.Owner, protocol.NoticeTired, c.Kind))
+	if c.HP > 0 {
+		return append(events, d.creatureEvent(c))
 	}
+	c.HP = 1
+	c.Resting = true
+	c.Warn = nil
+	events = append(events, notice(c.Owner, protocol.NoticeTired, c.Kind))
+	if o := d.players[c.Owner]; o != nil && c.Mode == protocol.ModeFollow {
+		return append(events, d.recall(o, c)...)
+	}
+	d.teleport(c, d.homeSpot(c))
 	return append(events, d.creatureEvent(c))
 }
 
-// petsMorning heals and wakes tamed creatures, and production creatures fed
-// yesterday leave their product in their habitat.
+// petsMorning heals and wakes captured creatures, in their card or out, and
+// installed production creatures fed yesterday leave their product in
+// their habitat.
 func (d *Domain) petsMorning() []Event {
 	var events []Event
 	for _, c := range d.sortedCreatures() {
@@ -535,7 +683,7 @@ func (d *Domain) petsMorning() []Event {
 			continue
 		}
 		tm := d.cdef(c).Taming
-		if b := d.buildings[c.Home]; b != nil && tm.Role == RoleProduction && c.Fed {
+		if b := d.buildings[c.Home]; b != nil && c.Mode == protocol.ModeHome && tm.Role == RoleProduction && c.Fed {
 			n := 1
 			if o := d.players[c.Owner]; o != nil && d.chance(o.mod(ModProduction)) {
 				n++
@@ -547,6 +695,19 @@ func (d *Domain) petsMorning() []Event {
 		c.Resting = false
 		c.HP = d.creatureMaxHP(c)
 		events = append(events, d.creatureEvent(c))
+	}
+	for _, p := range d.sortedPlayers() {
+		changed := false
+		for _, card := range p.Cards {
+			if card != nil && card.Out == "" {
+				card.Fed, card.Resting = false, false
+				card.HP = d.content.Creatures[card.Kind].HP + p.mod(ModPetHP)
+				changed = true
+			}
+		}
+		if changed && p.Online {
+			events = append(events, d.cardsEvent(p))
+		}
 	}
 	return events
 }
@@ -566,18 +727,6 @@ func (d *Domain) collectProduce(p *Player, b *Building) Result {
 	b.Ready = 0
 	events := []Event{d.buildingEvent(b), d.bagEvent(p), notice(p.ID, protocol.NoticeProduce, product)}
 	return Result{OK: true, Events: append(events, d.gainXP(p, XPProduce)...)}
-}
-
-// petsRejoin brings a player's followers to their side when they come back.
-func (d *Domain) petsRejoin(p *Player) []Event {
-	var events []Event
-	for _, c := range d.followers(p) {
-		if !c.Resting && cheb(c.Pos, p.Pos) > 1 {
-			d.teleport(c, p.Pos)
-			events = append(events, d.creatureEvent(c))
-		}
-	}
-	return events
 }
 
 // ---------- wild fauna ----------
@@ -622,46 +771,6 @@ func (d *Domain) faunaClock() []Event {
 	return d.topUpFauna()
 }
 
-// ---------- saving ----------
-
-func (d *Domain) petStates() []PetState {
-	var out []PetState
-	for _, c := range d.sortedCreatures() {
-		if c.Owner == "" {
-			continue
-		}
-		out = append(out, PetState{Kind: c.Kind, Owner: c.Owner, Mode: c.Mode, Home: c.Home, HP: c.HP,
-			Fed: c.Fed, Resting: c.Resting, X: c.Pos.X, Y: c.Pos.Y})
-	}
-	return out
-}
-
-func (d *Domain) restorePets(states []PetState) {
-	sort.SliceStable(states, func(i, j int) bool { return states[i].Owner < states[j].Owner })
-	for _, ps := range states {
-		def, ok := d.content.Creatures[ps.Kind]
-		if !ok || def.Taming == nil {
-			continue
-		}
-		c, _ := d.spawn(ps.Kind, Point{ps.X, ps.Y}, false)
-		c.Owner, c.Mode, c.Home, c.Fed, c.Resting = ps.Owner, ps.Mode, ps.Home, ps.Fed, ps.Resting
-		c.Burrowed = false
-		if c.Mode != protocol.ModeFollow {
-			c.Mode = protocol.ModeHome
-		}
-		if b := d.buildings[c.Home]; b == nil || b.Kind != def.Taming.Habitat {
-			c.Home = 0 // its habitat is gone: it stays by the bed until it gets another
-		}
-		c.HP = ps.HP
-		if c.HP <= 0 || c.HP > d.creatureMaxHP(c) {
-			c.HP = d.creatureMaxHP(c)
-		}
-		if !d.standable(c, c.Pos) || d.occupiedByOther(c) {
-			d.teleport(c, d.homeSpot(c))
-		}
-	}
-}
-
 func (d *Domain) occupiedByOther(c *Creature) bool {
 	for _, o := range d.creatures {
 		if o != c && o.Pos == c.Pos {
@@ -675,7 +784,7 @@ func (d *Domain) occupiedByOther(c *Creature) bool {
 func (d *Domain) hungerBack() []Event {
 	var events []Event
 	for _, c := range d.sortedCreatures() {
-		if c.ateAt > 0 && !c.hungerBack && d.hungry(c) {
+		if c.Owner != "" && c.ateAt > 0 && !c.hungerBack && d.hungry(c) {
 			c.hungerBack = true
 			events = append(events, d.creatureEvent(c))
 		}

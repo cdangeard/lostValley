@@ -29,11 +29,11 @@ type DomainState struct {
 	Claim     string          `json:"claim,omitempty"` // '1' per tile of the domain, row by row
 	Chest     map[string]int  `json:"chest,omitempty"`
 	WaveDay   int             `json:"waveDay,omitempty"` // last day the night wave came
-	Pets      []PetState      `json:"pets,omitempty"`    // tamed creatures; wild ones are not saved
+	Pets      []PetState      `json:"pets,omitempty"`    // before the cards: tamed creatures, only read
 	Villagers []VillagerState `json:"villagers,omitempty"`
 }
 
-// PetState is a saved tamed creature.
+// PetState is a tamed creature as saves from before the cards kept it.
 type PetState struct {
 	Kind    string `json:"kind"`
 	Owner   string `json:"owner"`
@@ -104,7 +104,18 @@ type PlayerState struct {
 	Level   int            `json:"level,omitempty"` // 0 in old saves: level 1
 	XP      int            `json:"xp,omitempty"`
 	Talents []string       `json:"talents,omitempty"`
-	Meal    string         `json:"meal,omitempty"` // the dish eaten today
+	Meal    string         `json:"meal,omitempty"`  // the dish eaten today
+	Cards   []CardState    `json:"cards,omitempty"` // captured creatures; empty Kind: free slot
+}
+
+// CardState is a saved creature card.
+type CardState struct {
+	Kind    string `json:"kind,omitempty"`
+	HP      int    `json:"hp,omitempty"`
+	Out     string `json:"out,omitempty"`  // protocol.ModeHome: installed in its habitat
+	Home    int    `json:"home,omitempty"` // installed: its habitat
+	Resting bool   `json:"resting,omitempty"`
+	Fed     bool   `json:"fed,omitempty"`
 }
 
 // Snapshot captures the domain at now. The clock is advanced to now first so
@@ -114,7 +125,7 @@ func (d *Domain) Snapshot(now time.Time) (*Snapshot, []Event) {
 	s := &Snapshot{SavedAt: d.lastTick, Domain: DomainState{
 		Version: SnapshotVersion, Minutes: d.minutes, Weather: d.weather,
 		Plots: []PlotState{}, Resources: []ResourceState{},
-		Claim: d.claimString(), Chest: map[string]int{}, WaveDay: d.lastWaveDay, Pets: d.petStates(),
+		Claim: d.claimString(), Chest: map[string]int{}, WaveDay: d.lastWaveDay,
 		Villagers: d.villagerStates(),
 	}}
 	for k, v := range d.chest {
@@ -143,7 +154,7 @@ func (d *Domain) Snapshot(now time.Time) (*Snapshot, []Event) {
 	for _, p := range d.sortedPlayers() {
 		ps := PlayerState{ID: p.ID, Name: p.Name, X: p.Pos.X, Y: p.Pos.Y, Facing: p.Facing,
 			Tools: append([]string{}, p.Tools...), Bag: p.bagCopy(), Energy: p.Energy, HP: p.HP, Water: p.Water,
-			Level: p.Level, XP: p.XP, Meal: p.Meal}
+			Level: p.Level, XP: p.XP, Meal: p.Meal, Cards: d.cardStates(p)}
 		for id := range p.Talents {
 			ps.Talents = append(ps.Talents, id)
 		}
@@ -248,8 +259,9 @@ func (d *Domain) Restore(s *Snapshot) {
 		}
 		d.clampStats(p)
 		d.players[p.ID] = p
+		d.restoreCards(p, ps.Cards)
 	}
-	d.restorePets(ds.Pets)
+	d.restoreOldPets(ds.Pets)
 	d.restoreVillagers(ds.Villagers)
 }
 

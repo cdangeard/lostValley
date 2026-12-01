@@ -1,6 +1,6 @@
 // Mirror of server/internal/protocol/messages.go. Change both together.
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -25,7 +25,9 @@ export interface Talent { t: 'talent'; seq: number; node: string; op: 'prendre' 
 export interface Craft { t: 'craft'; seq: number; item: string }
 /** Cook a dish at the faced pot, from the ingredients in the bag. */
 export interface Cook { t: 'cook'; seq: number; dish: string }
-export type ClientMessage = Hello | Move | Use | Wait | Build | Dismantle | ChestMove | Talent | Craft | Cook;
+/** Summon the creature of a card (again: send it back), or set it free. Slot from 0. */
+export interface CardMsg { t: 'card'; seq: number; slot: number; op: 'invoquer' | 'relacher' }
+export type ClientMessage = Hello | Move | Use | Wait | Build | Dismantle | ChestMove | Talent | Craft | Cook | CardMsg;
 
 // ---------- server → client ----------
 
@@ -92,16 +94,32 @@ export interface CreatureView {
   warn?: Tile[]; // tiles its next blow will hit
   peaceful?: boolean; // never attacks
   submissive?: boolean; // gave in: can be fed
-  trust?: number; // wild: trust won so far, up to trustMax
-  trustMax?: number; // set when it can be tamed
-  owner?: string; // tamed: the player it is bound to
+  tamer?: string; // wild: the player taming it, whom it follows
+  tamerName?: string;
+  step?: number; // wild: taming steps done (contenu.json etapes); all done = ready to capture
+  walked?: number; // wild: tiles walked for the current marcher step
+  walkNeed?: number; // wild: tiles that step asks of its tamer
+  owner?: string; // captured: the player whose card it is
   ownerName?: string;
-  mode?: 'suit' | 'maison';
-  resting?: boolean; // worn out: home until morning
-  home?: number; // tamed: the ID of the habitat it lives in
+  card?: number; // captured: its card slot, from 1
+  mode?: 'suit' | 'maison'; // summoned at its player's side · installed in its habitat
+  resting?: boolean; // worn out: until morning
+  home?: number; // installed: the ID of its habitat
+  fed?: boolean;
+  job?: string; // summoned: the action of its player it keeps repeating around them
   sated?: boolean; // ate less than an hour ago: refuses food until satedUntil
   satedUntil?: number; // minute of the day
   alert?: 'vu' | 'cherche'; // hostile: spotted a player and goes for them / lost them and looks around
+}
+
+/** One of the player's creature cards; no kind = an empty slot. */
+export interface CardView {
+  kind?: string;
+  hp?: number;
+  maxHp?: number;
+  out?: '' | 'suit' | 'maison'; // in the card · summoned · installed in its habitat
+  resting?: boolean; // worn out: cannot be summoned before morning
+  fed?: boolean;
 }
 
 export interface ProgressView {
@@ -147,6 +165,7 @@ export interface Welcome {
   progress: ProgressView;
   villagers: VillagerView[] | null;
   bonds: BondView[] | null;
+  cards: CardView[] | null;
 }
 
 export interface VillagerView { id: string; x: number; y: number; facing: Dir; spouse?: string }
@@ -194,9 +213,15 @@ export type NoticeCode =
   | 'tamed'
   | 'needs_habitat'
   | 'submissive'
-  | 'follow'
-  | 'stay'
-  | 'too_many_followers'
+  | 'taming_step' // arg: the species; one more step done
+  | 'taming_wait' // arg: the species; not what it wants now
+  | 'taming_taken' // arg: who is taming it
+  | 'captured' // arg: the species
+  | 'cards_full'
+  | 'summoned'
+  | 'recalled'
+  | 'released'
+  | 'installed'
   | 'pet_tired'
   | 'produce'
   | 'scared'
@@ -213,7 +238,10 @@ export type NoticeCode =
 export interface NoticeMsg { t: 'notice'; code: NoticeCode; arg?: string }
 export interface ProgressMsg { t: 'progress'; progress: ProgressView }
 export interface CreatureMsg { t: 'creature'; creature: CreatureView }
-export interface CreatureGone { t: 'creature_gone'; id: number; how: 'mort' | 'fuite' }
+export interface CreatureGone { t: 'creature_gone'; id: number; how: 'mort' | 'fuite' | 'capture' | 'rappel' }
+export interface CardsMsg { t: 'cards'; cards: CardView[] }
+/** A summoned creature copied its player's action on x, y. */
+export interface MimicMsg { t: 'mimic'; id: number; x: number; y: number; action: string }
 export interface BuildingMsg { t: 'building'; building: BuildingView }
 export interface BuildingGone { t: 'building_gone'; id: number }
 export interface ClaimMsg { t: 'claim'; claim: string }
@@ -254,5 +282,7 @@ export type ServerMessage =
   | DialogueMsg
   | VillagerMsg
   | BondsMsg
+  | CardsMsg
+  | MimicMsg
   | Ack
   | ErrorMsg;

@@ -9,6 +9,7 @@ import { CookPanel } from '../cookPanel';
 import { Connection, playerId, serverUrl } from '../net/Connection';
 import type {
   BuildingView,
+  CardView,
   CreatureView,
   Dir,
   HitMsg,
@@ -26,7 +27,7 @@ import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
 import { F_STELE, natureFrame, nodeBlocks } from '../nature';
 import type { Constellation } from '../talents';
-import { dietLines, mealsLeft, submitBelow, tamable, tamingCard } from '../taming';
+import { stepsOf, submitBelow, tamable, tamingCard, type TamingContext } from '../taming';
 
 const TILE = 16;
 // Must match the names in the Tiled map (see server/internal/world/tiled.go).
@@ -120,6 +121,7 @@ const REASONS: Record<string, string> = {
   not_linked: 'Ce nœud doit toucher un nœud déjà pris.',
   not_leaf: "D'autres nœuds en dépendent : retire-les d'abord.",
   no_oblivion: "Il faut une graine d'oubli pour retirer un point.",
+  tired: 'Elle est épuisée : elle se repose dans sa carte jusqu’à demain.',
   green_thumb: "Main verte : ton arrosoir n'arrose plus, tes semis se débrouillent.",
   occupied: 'Une créature y vit : on ne démonte pas sa maison.',
 };
@@ -191,6 +193,7 @@ export class ValleyScene extends Phaser.Scene {
   private plots = new Map<string, PlotSprite>();
   private creatures = new Map<number, CreatureSprite>();
   private bag: Record<string, number> = {};
+  private cards: CardView[] = [];
   private buildings = new Map<number, BuildingSprite>();
   private claim = '';
   private claimLayer!: Phaser.GameObjects.Graphics;
@@ -327,8 +330,13 @@ export class ValleyScene extends Phaser.Scene {
       K.NUMPAD_SEVEN, K.NUMPAD_EIGHT, K.NUMPAD_NINE];
     [digits, numpad].forEach((codes) =>
       codes.forEach((code, i) =>
-        k(code).on('down', () => {
+        k(code).on('down', (_key: Phaser.Input.Keyboard.Key, ev: KeyboardEvent) => {
           if (this.talents.open) return;
+          // Shift+1…5: summon the creature of that card (again: send it back).
+          if (ev?.shiftKey) {
+            if (i < this.cards.length) this.conn.send({ t: 'card', seq: 0, slot: i, op: 'invoquer' });
+            return;
+          }
           if (this.hud.buildOpen) this.pickBuilding(this.hud.buildKinds[i]);
           else if (this.cook.open) this.cook.pick(i);
           else this.pick(i);
@@ -357,6 +365,7 @@ export class ValleyScene extends Phaser.Scene {
       (i) => this.pick(i),
       (kind) => this.pickBuilding(kind),
       (op, item) => this.conn.send({ t: 'chest_move', seq: 0, op, item, count: 0 }),
+      (slot, op) => this.conn.send({ t: 'card', seq: 0, slot, op }),
     );
     this.talents = new ConstellationPanel(
       this.cache.json.get('constellation') as Constellation,
@@ -613,7 +622,17 @@ export class ValleyScene extends Phaser.Scene {
     for (const c of this.creatures.values()) {
       if (c.view.x === x && c.view.y === y) {
         const v = c.view;
-        info.creature = { kind: v.kind, hostile: hostile(v), mine: v.owner === this.me, owned: !!v.owner, submissive: v.submissive, sated: v.sated, mode: v.mode };
+        info.creature = {
+          kind: v.kind,
+          hostile: hostile(v),
+          mine: v.owner === this.me,
+          owned: !!v.owner,
+          submissive: v.submissive,
+          sated: v.sated,
+          mode: v.mode,
+          step: v.step,
+          other: !!v.tamer && v.tamer !== this.me,
+        };
       }
     }
     for (const v of this.villagers.values()) {
@@ -621,6 +640,15 @@ export class ValleyScene extends Phaser.Scene {
     }
     for (const b of this.buildings.values()) {
       if (x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h) info.building = b.view.kind;
+    }
+    if (info.building) {
+      const out = [...this.creatures.values()].find((c) => c.view.owner === this.me && c.view.mode === 'suit');
+      const habitat = out ? this.content.creatures[out.view.kind]?.apprivoisement?.habitat : undefined;
+      if (habitat === info.building) {
+        const b = [...this.buildings.values()].find((b) => x >= b.view.x && x < b.view.x + b.view.w && y >= b.view.y && y < b.view.y + b.view.h);
+        const taken = [...this.creatures.values()].some((c) => c.view.owner && c.view.home === b?.view.id);
+        info.installHere = !taken;
+      }
     }
     const at = (t: [number, number] | null) => t !== null && t[0] === x && t[1] === y;
     info.bed = at(this.bedTile);
@@ -830,7 +858,16 @@ export class ValleyScene extends Phaser.Scene {
         this.drawClaim();
         this.setTurn(msg.turn);
         this.setProgress(msg.progress);
+        this.cards = msg.cards ?? [];
+        this.hud.setCards(this.cards);
         this.keepSelection();
+        break;
+      case 'cards':
+        this.cards = msg.cards;
+        this.hud.setCards(this.cards);
+        break;
+      case 'mimic':
+        this.showMimic(msg.id, msg.x, msg.y);
         break;
       case 'progress':
         this.setProgress(msg.progress);
@@ -902,6 +939,7 @@ export class ValleyScene extends Phaser.Scene {
         this.lastGift = '';
         break;
       case 'creature_gone':
+        if (msg.how === 'capture' || msg.how === 'rappel') this.poof(msg.id, msg.how === 'capture');
         this.removeCreature(msg.id, msg.how === 'mort');
         break;
       case 'building':
@@ -986,37 +1024,52 @@ export class ValleyScene extends Phaser.Scene {
       case 'fed': {
         const c = this.facedCreature();
         if (c) this.hearts(c.sprite.x, c.sprite.y, 3);
-        if (c?.view.trustMax) {
-          const left = mealsLeft(c.view, dietLines(c.view.kind, { bag: this.bag, selected: this.selected, content: this.content }));
-          return `${creature} mange dans ta main. Confiance ${c.view.trust ?? 0}/${c.view.trustMax}${left ? ` : encore ${left} repas` : ''}.`;
-        }
         return `${creature} mange dans ta main.`;
       }
       case 'not_hungry':
         return `${creature} n'a plus faim pour l'instant. Reviens dans une heure de jeu.`;
-      case 'tamed': {
+      case 'taming_step': {
+        const c = this.tamingCreature(msg.arg ?? '');
+        if (c) this.hearts(c.sprite.x, c.sprite.y, 3);
+        const next = c ? tamingCard(c.view, this.tamingContext())?.hint : '';
+        return `${creature} : une étape de plus ! ${next ?? ''}`.trim();
+      }
+      case 'taming_wait': {
         const c = this.facedCreature();
+        const next = c ? tamingCard(c.view, this.tamingContext())?.steps.find((s) => s.state === 'now')?.text : '';
+        return next ? `Pas maintenant. ${creature} attend : ${next.toLowerCase()}.` : `${creature} n'en veut pas pour l'instant.`;
+      }
+      case 'taming_taken':
+        return `${msg.arg || 'Quelqu’un'} est déjà en train de l’apprivoiser.`;
+      case 'tamed': {
+        const c = this.tamingCreature(msg.arg ?? '');
         if (c) this.hearts(c.sprite.x, c.sprite.y, 9);
       }
-        return `${creature} t'a adopté ! E face à elle : te suivre ou rester.`;
+        return `${creature} est prête ! E face à elle : la capturer dans une carte.`;
+      case 'captured':
+        return `${creature} capturée dans une carte ! Maj + son numéro pour l'invoquer.`;
+      case 'cards_full':
+        return `Tes cartes sont pleines : relâches-en une (clic droit sur la carte) pour faire de la place.`;
+      case 'summoned':
+        return `${creature} t'accompagne.`;
+      case 'recalled':
+        return `${creature} retourne dans sa carte.`;
+      case 'released':
+        return `${creature} retourne à la nature.`;
+      case 'installed':
+        return `${creature} s'installe dans son abri.`;
       case 'needs_habitat': {
         const b = this.content.batiments[msg.arg ?? '']?.nom ?? msg.arg;
-        return `Elle te fait confiance, mais il lui faut un abri libre dans le domaine : ${b}.`;
+        return `${b} est déjà occupé : il en faut un libre.`;
       }
       case 'submissive':
-        return `${creature} se rend. Nourris-la maintenant, sans la frapper.`;
-      case 'follow':
-        return `${creature} te suit.`;
-      case 'stay':
-        return `${creature} reste à la maison.`;
-      case 'too_many_followers':
-        return `Tu ne peux mener que ${msg.arg} créature${msg.arg === '1' ? '' : 's'} à la fois (la Sylve en ajoute).`;
+        return `${creature} se rend. Ne la frappe plus : regarde sa fiche pour la suite.`;
       case 'pet_tired':
-        return `${creature} est à bout de forces et rentre se reposer jusqu'à demain.`;
+        return `${creature} est à bout de forces et se repose jusqu'à demain.`;
       case 'produce':
         return `${this.content.objets[msg.arg ?? ''] ?? msg.arg} récupéré.`;
       case 'scared':
-        return `Tu as frappé ${lower} : elle ne te fait plus confiance.`;
+        return `Tu as frappé ${lower} : elle a tout oublié, il faut recommencer.`;
       case 'villager_arrived':
         return this.content.villageois?.[msg.arg ?? '']?.texteArrivee ?? `${villager} s'installe dans la vallée.`;
       case 'couple':
@@ -1136,12 +1189,22 @@ export class ValleyScene extends Phaser.Scene {
       c.bar.fillStyle(view.owner ? 0x8cc063 : 0xd2564a, 1).fillRect(x - w / 2, y - 10, (w * view.hp) / view.maxHp, 2);
       if (below > 0) c.bar.fillStyle(0xfff4d6, 1).fillRect(x - w / 2 + Math.round((w * below) / view.maxHp), y - 11, 1, 4);
     }
-    // A wild creature that can be won over always shows its trust, with a little heart.
-    if (view.trustMax) {
-      const t = (view.trust ?? 0) / view.trustMax;
-      c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(x - w / 2 + 2, y + 8, w, 3);
-      c.bar.fillStyle(0xf3a6b0, 1).fillRect(x - w / 2 + 2, y + 8, Math.round(w * t), 3);
-      c.bar.fillStyle(t > 0 ? 0xf06d8a : 0x8a6a6a, 1).fillRect(x - w / 2 - 3, y + 8, 2, 2).fillRect(x - w / 2 - 1, y + 8, 2, 2).fillRect(x - w / 2 - 2, y + 9, 2, 2);
+    // A wild creature that can be won over shows its taming steps as pips, with a little heart.
+    const steps = view.owner ? 0 : stepsOf(view.kind, this.content).length;
+    if (steps > 0) {
+      const done = view.step ?? 0;
+      const pip = 3;
+      const left = x - (steps * (pip + 1)) / 2 + 2;
+      for (let i = 0; i < steps; i++) {
+        c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(left + i * (pip + 1), y + 8, pip, 3);
+        if (i < done) c.bar.fillStyle(0xf06d8a, 1).fillRect(left + i * (pip + 1), y + 8, pip, 3);
+      }
+      const hx = left - 6;
+      c.bar
+        .fillStyle(done >= steps ? 0xffd23f : done > 0 ? 0xf06d8a : 0x8a6a6a, 1)
+        .fillRect(hx, y + 8, 2, 2)
+        .fillRect(hx + 2, y + 8, 2, 2)
+        .fillRect(hx + 1, y + 9, 2, 2);
     }
     c.tag
       .setVisible(!!view.owner)
@@ -1209,7 +1272,7 @@ export class ValleyScene extends Phaser.Scene {
     let best: CreatureSprite | undefined;
     let bestD = 3;
     for (const c of this.creatures.values()) {
-      if (!tamable(c.view.kind, this.content) || (c.view.owner && c.view.owner !== this.me && !c.view.trustMax)) continue;
+      if (!tamable(c.view.kind, this.content) || (c.view.owner && c.view.owner !== this.me)) continue;
       if (c.view.owner === this.me) continue; // your own: only when you face it
       const d = Math.max(Math.abs(c.view.x - me.view.x), Math.abs(c.view.y - me.view.y));
       if (d < bestD) [best, bestD] = [c, d];
@@ -1217,19 +1280,60 @@ export class ValleyScene extends Phaser.Scene {
     return best;
   }
 
+  private tamingContext(): TamingContext {
+    return {
+      me: this.me,
+      bag: this.bag,
+      selected: this.selected,
+      content: this.content,
+      buildings: [...this.buildings.values()].map((b) => b.view),
+      creatures: [...this.creatures.values()].map((x) => x.view),
+      cards: this.cards,
+    };
+  }
+
   private updateTamingCard(): void {
     const c = this.cardCreature();
-    const card = c
-      ? tamingCard(c.view, {
-          me: this.me,
-          bag: this.bag,
-          selected: this.selected,
-          content: this.content,
-          buildings: [...this.buildings.values()].map((b) => b.view),
-          creatures: [...this.creatures.values()].map((x) => x.view),
-        })
-      : null;
-    this.hud.setTamingCard(card);
+    this.hud.setTamingCard(c ? tamingCard(c.view, this.tamingContext()) : null);
+  }
+
+  /** The creature of that kind the player is taming, the faced one first. */
+  private tamingCreature(kind: string): CreatureSprite | undefined {
+    const faced = this.facedCreature();
+    if (faced?.view.kind === kind) return faced;
+    for (const c of this.creatures.values()) if (c.view.kind === kind && c.view.tamer === this.me) return c;
+    return undefined;
+  }
+
+  /** A summoned creature copied its player: it springs and a little star bursts on the tile. */
+  private showMimic(id: number, tx: number, ty: number): void {
+    const c = this.creatures.get(id);
+    const x = tx * TILE + TILE / 2;
+    const y = ty * TILE + TILE / 2;
+    if (c) this.tweens.add({ targets: c.sprite, scaleY: 0.8, scaleX: 1.15, duration: 90, yoyo: true });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const s = this.add.image(x, y, 'heart').setDepth(3e6 + 2).setTint(0xffd23f).setScale(0.6);
+      this.tweens.add({
+        targets: s,
+        x: x + Math.cos(a) * 9,
+        y: y + Math.sin(a) * 9 - 3,
+        alpha: 0,
+        duration: 420,
+        ease: 'Sine.Out',
+        onComplete: () => s.destroy(),
+      });
+    }
+  }
+
+  /** A creature going into its card (or out of sight into it): a swirl of light. */
+  private poof(id: number, captured: boolean): void {
+    const c = this.creatures.get(id);
+    if (!c) return;
+    const { x, y } = c.sprite;
+    if (captured) this.hearts(x, y, 6);
+    const ring = this.add.circle(x, y, 3, 0xfff4c8, 0.9).setDepth(3e6 + 2).setStrokeStyle(1, 0xffd23f);
+    this.tweens.add({ targets: ring, radius: 11, alpha: 0, duration: 380, ease: 'Sine.Out', onComplete: () => ring.destroy() });
   }
 
   private removeCreature(id: number, killed: boolean): void {

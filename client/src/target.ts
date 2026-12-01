@@ -1,6 +1,7 @@
 import type { Content } from './content';
 import { nodeBlocks, nodeMature, type NodeInfo } from './nature';
 import type { PlotView } from './net/protocol';
+import { stepFoods, stepsOf } from './taming';
 
 /** What stands on the tile the player faces, as far as the client knows. */
 export interface TileInfo {
@@ -15,7 +16,10 @@ export interface TileInfo {
     submissive?: boolean;
     sated?: boolean;
     mode?: string;
+    step?: number; // wild: taming steps done
+    other?: boolean; // wild: someone else is taming it
   };
+  installHere?: boolean; // the building is a free habitat for the creature the player has out
   bag?: Record<string, number>; // what the player carries, to point at the right food
   villager?: string; // display name
   building?: string; // kind
@@ -68,15 +72,26 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
     const eats = !!tm?.regime?.[item];
     if (c.mine) {
       if (eats && !c.sated) return { verb: 'Nourrir', tone: 'friend' };
-      if (tm?.role === 'production') return { verb: '', tone: 'friend' };
-      return { verb: c.mode === 'suit' ? 'Renvoyer à la maison' : 'Me suivre', tone: 'friend' };
+      if (c.mode === 'maison') return { verb: 'La reprendre avec toi', tone: 'friend' };
+      return { verb: '', tone: 'friend' };
     }
     if (c.owned || !tm) return { verb: '', tone: 'friend' };
-    if (c.sated) return { verb: 'Repue, reviens plus tard', tone: 'blocked' };
-    if (eats) return { verb: `Nourrir (+${tm.regime[item]} confiance)`, tone: 'friend' };
-    const food = Object.keys(tm.regime).find((f) => (t.bag?.[f] ?? 0) > 0);
-    if (food) return { verb: `Prends ${(content.objets[food] ?? food).toLowerCase()} en main`, tone: 'blocked' };
-    return { verb: `Elle mange : ${Object.keys(tm.regime).map((f) => (content.objets[f] ?? f).toLowerCase()).join(', ')}`, tone: 'blocked' };
+    if (c.other) return { verb: 'Quelqu’un l’apprivoise déjà', tone: 'blocked' };
+    const steps = stepsOf(c.kind, content);
+    const at = c.step ?? 0;
+    if (at >= steps.length) return { verb: 'Capturer dans une carte', tone: 'harvest' };
+    const step = steps[at];
+    const label = (f: string) => (content.objets[f] ?? f).toLowerCase();
+    if (step.type === 'nourrir') {
+      const foods = stepFoods(c.kind, step, content);
+      if (foods.includes(item)) return { verb: 'Nourrir', tone: 'friend' };
+      const food = foods.find((f) => (t.bag?.[f] ?? 0) > 0);
+      if (food) return { verb: `Prends ${label(food)} en main`, tone: 'blocked' };
+      return { verb: `Elle veut : ${foods.map(label).join(', ')}`, tone: 'blocked' };
+    }
+    if (step.type === 'marcher') return { verb: 'Marche avec elle', tone: 'blocked' };
+    if (step.type === 'boire') return { verb: 'Emmène-la boire', tone: 'blocked' };
+    return { verb: '', tone: 'friend' };
   }
   // The pot opens its recipes, even with a dish in hand.
   if (t.building === 'marmite') return { verb: 'Cuisiner', tone: 'home' };
@@ -85,6 +100,7 @@ export function describe(t: TileInfo, item: string, tools: string[], content: Co
   if (isFood && t.hurt) return { verb: 'Manger', tone: 'idle' };
   if (t.bed) return { verb: 'Dormir', tone: 'home' };
   if (t.chest) return { verb: 'Ouvrir le coffre', tone: 'home' };
+  if (t.installHere) return { verb: 'Y installer ta créature', tone: 'home' };
   if (t.building) {
     const b = content.batiments[t.building]?.nom ?? t.building;
     return { verb: b, tone: 'home' };

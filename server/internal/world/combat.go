@@ -44,16 +44,21 @@ type Creature struct {
 	readyAt  int
 
 	// Taming (see taming.go).
-	Fauna      bool    // wild creature that can be tamed
-	Trust      int     // wild: trust won so far
-	Submissive bool    // a hostile one that gave in: it stops fighting and can be fed
-	Owner      string  // tamed: the player it is bound to
-	Mode       string  // tamed: protocol.ModeFollow or ModeHome
-	Home       int     // tamed: ID of its habitat building, 0 if it has none
-	Resting    bool    // tamed and worn out: home until morning
-	Fed        bool    // tamed: fed since the last morning
-	ateAt      float64 // game minute of its last meal
-	hungerBack bool    // players were told it is hungry again
+	Fauna      bool      // wild creature that can be tamed
+	Submissive bool      // a hostile one that gave in: it stops fighting and can be fed
+	Tamer      string    // wild: the player taming it, whom it follows
+	Step       int       // wild: taming steps done
+	Walked     int       // wild: tiles walked for the current marcher step
+	Owner      string    // captured: the player whose card it is
+	Card       int       // captured: its card slot
+	Mode       string    // captured: protocol.ModeFollow (summoned) or ModeHome (installed)
+	Home       int       // installed: ID of its habitat building
+	Resting    bool      // captured and worn out: until morning
+	Fed        bool      // captured: fed since the last morning
+	job        *mimicAct // summoned: the player's action it keeps repeating
+	jobLeft    int       // summoned: how many more times
+	ateAt      float64   // game minute of its last meal
+	hungerBack bool      // players were told it is hungry again
 
 	// Behaviour (see ai.go).
 	Den       Point  // where it appeared: it strolls around and comes back here
@@ -75,15 +80,23 @@ func (d *Domain) cdef(c *Creature) CreatureDef { return d.content.Creatures[c.Ki
 func (d *Domain) creatureView(c *Creature) protocol.CreatureView {
 	v := protocol.CreatureView{ID: c.ID, Kind: c.Kind, X: c.Pos.X, Y: c.Pos.Y, Facing: c.Facing,
 		HP: c.HP, MaxHP: d.creatureMaxHP(c), Armor: c.Armor, Burrowed: c.Burrowed, Stunned: c.Stunned, Wave: c.Wave,
-		Peaceful: d.cdef(c).Behavior == BehaviorPeaceful, Submissive: c.Submissive, Trust: c.Trust,
+		Peaceful: d.cdef(c).Behavior == BehaviorPeaceful, Submissive: c.Submissive,
 		Owner: c.Owner, Mode: c.Mode, Resting: c.Resting, Alert: c.Alert}
-	if c.Owner != "" {
-		v.Home = c.Home
+	if c.job != nil {
+		v.Job = c.job.kind
 	}
-	if d.cdef(c).Taming != nil {
-		if c.Owner == "" {
-			v.TrustMax = d.content.Taming.MaxTrust
+	if c.Owner != "" {
+		v.Home, v.Card = c.Home, c.Card+1
+	} else if c.Tamer != "" || c.Step > 0 {
+		v.Tamer, v.Step, v.Walked = c.Tamer, c.Step, c.Walked
+		if t := d.players[c.Tamer]; t != nil {
+			v.TamerName = t.Name
+			if st := d.tamingStep(c); st != nil && st.Kind == StepWalk {
+				v.WalkNeed = d.walkNeeded(t, st)
+			}
 		}
+	}
+	if d.cdef(c).Taming != nil && c.Owner != "" {
 		if !d.hungry(c) {
 			v.Sated = true
 			v.SatedUntil = int(c.ateAt+float64(d.content.Taming.AppetiteMins)) % minutesPerDay
@@ -354,6 +367,9 @@ func (d *Domain) act(c *Creature) []Event {
 	if c.Owner != "" {
 		return d.petAct(c)
 	}
+	if events, ok := d.tamingFollow(c); ok {
+		return events
+	}
 	if !d.hostile(c) {
 		c.Prey, c.Alert = "", ""
 		if c.Submissive {
@@ -447,15 +463,19 @@ func (d *Domain) hurt(p *Player, dmg int) []Event {
 // knockOut is falling in combat: the player wakes in bed and the bag, with
 // everything in it, is gone. Tools stay in hand and the house chest is safe.
 func (d *Domain) knockOut(p *Player) []Event {
+	var events []Event
+	if c := d.summoned(p); c != nil {
+		events = d.recall(p, c) // the card is kept; its creature goes back in
+	}
 	p.Bag = map[string]int{}
 	p.HP = max(1, d.maxHP(p)/2)
 	d.wakeAtHome(p)
 	p.Sleeping = true
 	d.pendingSleep = true // if everyone is in bed now, the night passes
-	return []Event{
+	return append(events,
 		d.playerEvent(p), d.statsEvent(p), d.bagEvent(p),
-		{To: p.ID, Msg: protocol.Notice{T: protocol.TypeNotice, Code: protocol.NoticeKO}},
-	}
+		Event{To: p.ID, Msg: protocol.Notice{T: protocol.TypeNotice, Code: protocol.NoticeKO}},
+	)
 }
 
 func (d *Domain) damageBuilding(b *Building, dmg int) []Event {
@@ -793,7 +813,7 @@ func (d *Domain) maybeWave() []Event {
 func (d *Domain) dawn() []Event {
 	var events []Event
 	for _, c := range d.sortedCreatures() {
-		if c.Owner == "" && d.cdef(c).Nocturnal {
+		if c.Owner == "" && d.cdef(c).Nocturnal && d.tamerOf(c) == nil {
 			events = append(events, d.removeCreature(c, protocol.GoneFled))
 		}
 	}

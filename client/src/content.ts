@@ -10,7 +10,7 @@ export interface Content {
   romance?: RomanceRules;
   cuisine?: Record<string, DishDef>;
   nature?: Record<string, NatureDef>;
-  apprivoisement?: { confianceMax: number; appetitMinutes: number };
+  apprivoisement?: { cartes: number; appetitMinutes: number };
 }
 
 /** A wild species: trees, rocks, grasses, bushes… (world.NatureDef). */
@@ -56,7 +56,15 @@ export interface CreatureDef {
   faiblesse?: string;
   comportement?: string;
   nocturne?: boolean;
-  apprivoisement?: { role: string; habitat: string; regime: Record<string, number>; produit?: string; soumission?: number };
+  apprivoisement?: {
+    role: string;
+    habitat: string;
+    regime: Record<string, number>;
+    produit?: string;
+    soumission?: number;
+    etapes?: import('./taming').TamingStepDef[];
+    imite?: string[];
+  };
 }
 
 export interface BuildingDef {

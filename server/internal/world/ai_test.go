@@ -249,7 +249,8 @@ func TestHungerIsShownAndComesBack(t *testing.T) {
 	m := testMap(t, ".@.", "...")
 	d := joined(t, m, "ana")
 	ana := d.Player("ana")
-	goat := wild(d, "chevre-lichen", Point{2, 0})
+	goat := tameAt(t, d, "chevre-lichen", Point{2, 0}, ana)
+	still(goat)
 	ana.Facing = protocol.Right
 	ana.Bag["ble"] = 2
 	if v := d.creatureView(goat); v.Sated {
