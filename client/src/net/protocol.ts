@@ -1,6 +1,6 @@
 // Mirror of server/internal/protocol/messages.go. Change both together.
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -166,6 +166,8 @@ export interface Welcome {
   villagers: VillagerView[] | null;
   bonds: BondView[] | null;
   cards: CardView[] | null;
+  /** Where the player has seen through the mist: one bit per tile, row by row, base64 (see mist.ts). */
+  explored?: string;
 }
 
 export interface VillagerView { id: string; x: number; y: number; facing: Dir; spouse?: string }

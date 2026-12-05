@@ -267,17 +267,17 @@ func TestOldSaveStumpGrowsBackInGameTime(t *testing.T) {
 }
 
 func TestLegacyClaimKeepsItsPlace(t *testing.T) {
-	rows := make([]string, legacyH+4)
+	rows := make([]string, 32+4)
 	for y := range rows {
-		rows[y] = strings.Repeat(".", legacyW+6)
+		rows[y] = strings.Repeat(".", 48+6)
 	}
 	rows[0] = "@" + rows[0][1:]
 	m := testMap(t, rows...)
 	d := NewDomain(m, testContent(t), 1)
-	old := []byte(strings.Repeat("0", legacyW*legacyH))
-	old[5*legacyW+40] = '1'
+	old := []byte(strings.Repeat("0", 48*32))
+	old[5*48+40] = '1'
 	d.restoreClaim(string(old))
-	if !d.Claimed(Point{40, 5}) || d.Claimed(Point{(5*legacyW + 40) % m.Width, (5*legacyW + 40) / m.Width}) {
+	if !d.Claimed(Point{40, 5}) || d.Claimed(Point{(5*48 + 40) % m.Width, (5*48 + 40) / m.Width}) {
 		t.Fatal("a claim saved on the 48 × 32 valley should stay on the same tiles")
 	}
 }

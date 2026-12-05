@@ -11,6 +11,8 @@ export interface Content {
   cuisine?: Record<string, DishDef>;
   nature?: Record<string, NatureDef>;
   apprivoisement?: { cartes: number; appetitMinutes: number };
+  /** The Bois des Brumes: a player's sight in the mist, and a creature's. */
+  brume?: { vue: number; vueMonstres: number };
 }
 
 /** A wild species: trees, rocks, grasses, bushes… (world.NatureDef). */

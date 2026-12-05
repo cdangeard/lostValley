@@ -635,14 +635,15 @@ func widen(first tiledMap) tiledMap {
 
 // youngStage draws a young stage for each species planted young on the map.
 var youngStage = map[string]func(*rand.Rand) int{
-	"arbre":          func(r *rand.Rand) int { return r.Intn(3) },
-	"sapin":          func(r *rand.Rand) int { return r.Intn(3) },
-	"rocher":         func(r *rand.Rand) int { return r.Intn(2) },
-	"roseau":         func(r *rand.Rand) int { return r.Intn(2) },
-	"buisson-baies":  func(r *rand.Rand) int { return r.Intn(2) },
-	"champignon":     func(r *rand.Rand) int { return 0 },
-	"fleur-des-pres": func(r *rand.Rand) int { return 0 },
-	"herbes":         func(r *rand.Rand) int { return 0 },
+	"arbre":               func(r *rand.Rand) int { return r.Intn(3) },
+	"sapin":               func(r *rand.Rand) int { return r.Intn(3) },
+	"rocher":              func(r *rand.Rand) int { return r.Intn(2) },
+	"roseau":              func(r *rand.Rand) int { return r.Intn(2) },
+	"buisson-baies":       func(r *rand.Rand) int { return r.Intn(2) },
+	"champignon":          func(r *rand.Rand) int { return 0 },
+	"fleur-des-pres":      func(r *rand.Rand) int { return 0 },
+	"herbes":              func(r *rand.Rand) int { return 0 },
+	"lanterne-des-brumes": func(r *rand.Rand) int { return 0 },
 }
 
 // terrainTileset describes terrain.png and what each tile means.
@@ -680,6 +681,7 @@ func terrainTileset() tiledTileset {
 			{ID: tRuinWall, Properties: []tiledProp{blocking}},
 			{ID: tGrassBlue, Properties: []tiledProp{cultivable, biome("prairie")}},
 			{ID: tRoots, Properties: []tiledProp{blocking}},
+			{ID: tMistForest, Properties: []tiledProp{edge, biome("brume")}},
 		},
 	}
 }

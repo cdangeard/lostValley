@@ -15,6 +15,7 @@ export const NATURE_FRAMES: Record<string, { stages: number[]; depleted?: number
   'buisson-baies': { stages: [73, 74, 75], depleted: 74 },
   champignon: { stages: [76, 77] },
   'fleur-des-pres': { stages: [78, 79] },
+  'lanterne-des-brumes': { stages: [81, 82] },
 };
 export const F_STELE = 80;
 
