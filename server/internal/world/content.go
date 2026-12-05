@@ -43,6 +43,7 @@ type Content struct {
 	Crops     map[string]CropDef     `json:"cultures"`
 	Food      map[string]int         `json:"nourriture"` // item → health restored when eaten
 	Combat    CombatRules            `json:"combat"`
+	Mist      MistRules              `json:"brume"`
 	Creatures map[string]CreatureDef `json:"creatures"`
 	Edge      struct {
 		Population int      `json:"population"` // creatures kept at the forest edge
@@ -208,6 +209,12 @@ type ToolAttack struct {
 	Damage  int    `json:"degats"`
 	Ticks   int    `json:"ticks"` // combat time the swing takes
 	Effect  string `json:"effet,omitempty"`
+}
+
+// MistRules tune the Bois des Brumes: how far one sees in the mist.
+type MistRules struct {
+	Sight         int `json:"vue"`         // a player's sight in the mist, in tiles
+	CreatureSight int `json:"vueMonstres"` // a creature's, when it or its prey is in the mist
 }
 
 // CombatRules tune the step-by-step combat.

@@ -108,6 +108,10 @@
     "patience": 6,
     "rayonErrance": 4
   },
+  "brume": {
+    "vue": 4,
+    "vueMonstres": 3
+  },
   "creatures": {
     "rongeur-racine": {
       "nom": "Rongeur-racine", "pv": 3, "armure": 0, "ticksDeplacement": 1,
@@ -300,7 +304,12 @@
     "champignon": {
       "nom": "Champignons", "outil": "", "objet": "champignon", "quantite": 1, "disparait": true,
       "stades": [10], "bloqueDes": 2,
-      "biomes": ["sous-bois", "mousse"], "propagation": 0.2, "rayon": 2, "voisinsMax": 4, "apparition": 1, "plafond": 80
+      "biomes": ["sous-bois", "mousse", "brume"], "propagation": 0.2, "rayon": 2, "voisinsMax": 4, "apparition": 1, "plafond": 110
+    },
+    "lanterne-des-brumes": {
+      "nom": "Lanterne des brumes", "outil": "", "objet": "spore-lumineuse", "quantite": 1, "disparait": true,
+      "stades": [12], "bloqueDes": 2,
+      "biomes": ["brume"], "propagation": 0.15, "rayon": 2, "voisinsMax": 3, "apparition": 1, "plafond": 60
     },
     "fleur-des-pres": {
       "nom": "Fleurs des prés", "outil": "", "objet": "fleur-des-pres", "quantite": 1, "disparait": true,
@@ -310,6 +319,7 @@
   },
   "objets": {
     "baies": "Baies sauvages", "champignon": "Champignon des bois", "fleur-des-pres": "Fleur des prés",
+    "spore-lumineuse": "Spore lumineuse", "infusion-des-brumes": "Infusion des brumes",
     "bois": "Bois", "pierre": "Pierre", "fibre": "Fibre",
     "navet": "Navet", "ble": "Blé", "feve": "Fève",
     "navet-lune": "Navet-lune", "ble-ambre": "Blé d'ambre", "feve-ronce": "Fève-ronce",
@@ -420,6 +430,11 @@
       "ingredients": { "feve-ronce": 2, "tomate": 2 },
       "vie": 3, "energie": 30, "bonus": { "degatsHoue": 2, "degatsFaux": 2, "degatsHache": 2, "degatsPioche": 2 },
       "description": "Recette rare. Feu aux joues : 2 dégâts de plus avec chaque outil."
+    },
+    "infusion-des-brumes": {
+      "ingredients": { "spore-lumineuse": 2, "champignon": 1 },
+      "energie": 15, "bonus": { "vueBrume": 2 },
+      "description": "Yeux clairs : tu vois 2 cases plus loin dans la brume."
     }
   },
   "villageois": {
@@ -631,7 +646,7 @@
         "pain-d-ambre",
         "fleur-des-pres"
       ],
-      "aime": [
+      "aime": ["spore-lumineuse", 
         "navet",
         "feve",
         "ble",

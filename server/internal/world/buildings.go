@@ -150,16 +150,21 @@ func (d *Domain) claimString() string {
 	return b.String()
 }
 
-// The first valley was 48 × 32; it now sits in the top-left corner of the
-// larger map, so a claim saved on it is copied row by row.
-const legacyW, legacyH = 48, 32
+// Earlier valleys sit in the top-left corner of the current map: the first
+// one was 48 × 32, the wider one 96 × 64 (before the Bois des Brumes). A
+// claim saved on one of them is copied row by row.
+var legacySizes = [][2]int{{48, 32}, {96, 64}}
 
 func (d *Domain) restoreClaim(s string) {
-	if len(s) == legacyW*legacyH && len(d.claim) != len(s) && d.Map.Width >= legacyW && d.Map.Height >= legacyH {
+	for _, l := range legacySizes {
+		lw, lh := l[0], l[1]
+		if len(s) != lw*lh || len(d.claim) == len(s) || d.Map.Width < lw || d.Map.Height < lh {
+			continue
+		}
 		var b strings.Builder
 		for y := 0; y < d.Map.Height; y++ {
 			for x := 0; x < d.Map.Width; x++ {
-				if x < legacyW && y < legacyH && s[y*legacyW+x] == '1' {
+				if x < lw && y < lh && s[y*lw+x] == '1' {
 					b.WriteByte('1')
 				} else {
 					b.WriteByte('0')
@@ -167,6 +172,7 @@ func (d *Domain) restoreClaim(s string) {
 			}
 		}
 		s = b.String()
+		break
 	}
 	if len(s) != len(d.claim) {
 		return // the map changed size: keep the starting domain

@@ -18,6 +18,7 @@ func testMap(t *testing.T, rows ...string) *Map {
 	t.Helper()
 	w, h := len(rows[0]), len(rows)
 	data := make([]string, 0, w*h)
+	fog := make([]string, 0, w*h) // '%': meadow in the mist
 	var objects []string
 	var spawn string
 	id := 1
@@ -35,6 +36,11 @@ func testMap(t *testing.T, rows ...string) *Map {
 				gid = "5"
 			}
 			data = append(data, gid)
+			if c == '%' {
+				fog = append(fog, "1")
+			} else {
+				fog = append(fog, "0")
+			}
 			kind := map[rune]string{'T': "arbre", 'R': "rocher", 'h': "herbes", 'b': "buisson-baies", 'm': "champignon",
 				'g': "arbre", 'y': "arbre"}[c]
 			props := map[rune]string{'g': `,"properties":[{"name":"stade","type":"int","value":0}]`,
@@ -65,7 +71,8 @@ func testMap(t *testing.T, rows ...string) *Map {
 	  "layers":[
 	    {"name":"sol","type":"tilelayer","data":[%s]},
 	    {"name":"ressources","type":"objectgroup","objects":[%s]},
-	    {"name":"reperes","type":"objectgroup","objects":[%s]}
+	    {"name":"reperes","type":"objectgroup","objects":[%s]},
+	    {"name":"brume","type":"tilelayer","data":[%s]}
 	  ],
 	  "tilesets":[{"firstgid":1,"tiles":[
 	    {"id":0,"properties":[{"name":"cultivable","type":"bool","value":true}]},
@@ -73,7 +80,7 @@ func testMap(t *testing.T, rows ...string) *Map {
 	    {"id":2,"properties":[{"name":"bloquant","type":"bool","value":true}]},
 	    {"id":3,"properties":[{"name":"lisiere","type":"bool","value":true}]},
 	    {"id":4,"properties":[{"name":"cultivable","type":"bool","value":true},{"name":"biome","type":"string","value":"prairie"}]}]}]
-	}`, w, h, strings.Join(data, ","), strings.Join(objects, ","), spawn)
+	}`, w, h, strings.Join(data, ","), strings.Join(objects, ","), spawn, strings.Join(fog, ","))
 	m, err := ParseMap([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -400,9 +407,9 @@ func TestValleyMapLoads(t *testing.T) {
 	if !seen[m.WakeSpot()] {
 		t.Fatal("the bed cannot be reached from the spawn")
 	}
-	// The wider valley: every old stone can be read, and every biome has
-	// ground for its plants.
-	if m.Width != 96 || m.Height != 64 || len(m.Steles) < 4 {
+	// The wider valley and the Bois des Brumes: every old stone can be
+	// read, and every biome has ground for its plants.
+	if m.Width != 96 || m.Height != 104 || len(m.Steles) < 7 {
 		t.Fatalf("map %d × %d with %d steles", m.Width, m.Height, len(m.Steles))
 	}
 	for at, text := range m.Steles {
@@ -413,6 +420,19 @@ func TestValleyMapLoads(t *testing.T) {
 		if !near || text == "" {
 			t.Errorf("stele at %v cannot be read (%q)", at, text)
 		}
+	}
+	// The Bois des Brumes can be walked into, and its heart is clear.
+	misty := 0
+	for p := range seen {
+		if m.Mist(p) {
+			misty++
+		}
+	}
+	if misty < 1500 {
+		t.Errorf("only %d reachable tiles in the mist", misty)
+	}
+	if heart := (Point{54, 88}); m.Mist(heart) || m.Steles[heart] == "" {
+		t.Error("the Cœur des Brumes should be a clear glade with its stele")
 	}
 	for kind, def := range d.content.Nature {
 		ground := 0

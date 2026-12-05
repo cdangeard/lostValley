@@ -44,6 +44,7 @@ func writeScenery(out string, m tiledMap, terrain image.Image) error {
 		"tiles/water.png":        drawWaterTexture(11, false),
 		"tiles/pond.png":         drawWaterTexture(12, true),
 		"tiles/ripples.png":      drawRipples(13),
+		"tiles/mist.png":         drawMistWisps(14),
 		"sprites/trees.png":      drawTrees(),
 		"sprites/giant-tree.png": drawGiantTree(),
 	}
@@ -131,6 +132,7 @@ var (
 	rampSand   = hexes("#b89f68", "#c7af77", "#d5be86", "#e0cc98", "#eadcae")
 	rampMarsh  = hexes("#3f5a2c", "#4a6634", "#55723c", "#627f45", "#708c4f")
 	rampMoss   = hexes("#4a7530", "#56853a", "#629443", "#72a34d", "#86b45b")
+	rampMist   = hexes("#24352b", "#2b3e32", "#33493a", "#3c5443", "#486050")
 	rampHill   = hexes("#76704f", "#857d5c", "#958c69", "#a39977", "#b3aa88")
 	rampRock   = hexes("#3f3c37", "#4e4a44", "#5f5a52", "#716b61", "#857e72", "#9a9384", "#b0a998")
 	litter     = hexes("#6b5232", "#5a4a30", "#7a6038", "#4d3f28")
@@ -272,6 +274,11 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 				if r < 0.07 {
 					c = litter[hashU(px, py, 11)%4]
 				}
+			case tMistForest:
+				c = shade(rampMist, 0.15+0.7*v+0.3*(clump-0.5), px, py)
+				if r < 0.08 {
+					c = mix(litter[hashU(px, py, 11)%4], hex("#8a9a96"), 0.35)
+				}
 			case tDeepForest:
 				c = shade(rampDeep, 0.15+0.7*v+0.3*(clump-0.5), px, py)
 				if r < 0.09 {
@@ -344,7 +351,7 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 			}
 			// Relief at the borders: grass overhangs paths and sand, cliffs
 			// and walls throw a shadow on what lies below them.
-			if !grassy(t) && t != tCliff && t != tForestFloor && t != tDeepForest && !rigid(t) && grassy(at(px, py-1)) {
+			if !grassy(t) && t != tCliff && t != tForestFloor && t != tDeepForest && t != tMistForest && !rigid(t) && grassy(at(px, py-1)) {
 				c = mul(c, 0.8)
 			}
 			if t != tCliff && t != tRuinWall {
@@ -355,7 +362,7 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 					}
 				}
 			}
-			if grassy(t) && !grassy(at(px, py+1)) && at(px, py+1) != tWater && at(px, py+1) != tForestFloor {
+			if grassy(t) && !grassy(at(px, py+1)) && at(px, py+1) != tWater && at(px, py+1) != tForestFloor && at(px, py+1) != tMistForest {
 				c = rampGrass[len(rampGrass)-1]
 			}
 			set(px, py, mul(c, light), 255)
@@ -393,9 +400,9 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 func riverLine(id int) tiledObject {
 	var pts []tiledPt
 	lastX := -1.0
-	for y := 0; y < worldH; y++ {
+	for y := 0; y < fullH; y++ {
 		sum, n := 0, 0
-		for x := 0; x < worldW; x++ {
+		for x := 0; x < fullW; x++ {
 			if riverTiles[[2]int{x, y}] {
 				sum += x
 				n++
@@ -405,13 +412,13 @@ func riverLine(id int) tiledObject {
 			continue // the pond: the line goes straight across
 		}
 		cx := (float64(sum)/float64(n) + 0.5) * tile
-		if y%2 == 0 || y == worldH-1 || math.Abs(cx-lastX) > 1 {
+		if y%2 == 0 || y == fullH-1 || math.Abs(cx-lastX) > 1 {
 			pts = append(pts, tiledPt{X: cx, Y: (float64(y) + 0.5) * tile})
 			lastX = cx
 		}
 	}
 	pts[0].Y = 0
-	pts[len(pts)-1].Y = worldH * tile
+	pts[len(pts)-1].Y = fullH * tile
 	return tiledObject{ID: id, Name: "riviere", Type: "riviere", Visible: true, Polyline: pts}
 }
 

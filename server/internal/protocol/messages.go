@@ -10,7 +10,7 @@ import (
 )
 
 // Version is bumped whenever a message changes shape.
-const Version = 9
+const Version = 10
 
 // Directions a player can face or step in.
 const (
@@ -446,6 +446,10 @@ type Welcome struct {
 	Villagers []VillagerView `json:"villagers"` // those who have settled in the valley
 	Bonds     []BondView     `json:"bonds"`     // the player's friendship with each of them
 	Cards     []CardView     `json:"cards"`     // the player's creature cards
+	// Explored is where the player has seen through the mist: one bit per
+	// tile, row by row, low bit first, in base64. The client marks new tiles
+	// itself with the same rule (world.Domain.explore).
+	Explored string `json:"explored"`
 }
 
 // VillagerView is a villager who lives in the valley.

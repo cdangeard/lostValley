@@ -107,6 +107,9 @@ func (d *Domain) sees(c *Creature, p *Player, r int) bool {
 	if !d.awake(p) {
 		return false
 	}
+	if s := d.content.Mist.CreatureSight; s > 0 && d.inMist(c.Pos, p.Pos) {
+		r = min(r, s) // the mist hides them from each other
+	}
 	dist := cheb(c.Pos, p.Pos)
 	return dist <= 1 || (dist <= r && d.lineOfSight(c.Pos, p.Pos))
 }

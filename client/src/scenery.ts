@@ -36,6 +36,7 @@ export function loadScenery(load: Phaser.Loader.LoaderPlugin): void {
   load.image('water', 'tiles/water.png');
   load.image('pond', 'tiles/pond.png');
   load.image('ripples', 'tiles/ripples.png');
+  load.image('mist', 'tiles/mist.png');
   load.spritesheet('trees', 'sprites/trees.png', { frameWidth: 48, frameHeight: 64 });
   load.image('giant-tree', 'sprites/giant-tree.png');
 }
