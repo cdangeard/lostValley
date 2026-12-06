@@ -27,6 +27,7 @@ import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
 import { F_STELE, TREE_FOOT, natureFrame, nodeBlocks, shadowSize, treeFrame } from '../nature';
 import { Scenery } from '../scenery';
+import { MistLayer, mistFromMap, mistSight } from '../mist';
 import type { Constellation } from '../talents';
 import { stepsOf, submitBelow, tamable, tamingCard, type TamingContext } from '../taming';
 
@@ -37,6 +38,7 @@ const LAYER_MARKERS = 'reperes';
 const MARKER_BED = 'lit';
 const MARKER_CHEST = 'coffre';
 const MARKER_STELE = 'stele';
+const LANTERN = 'lanterne-des-brumes';
 
 // Frames of sprites/entities.png (see server/cmd/genassets; wild plants in nature.ts).
 const PLAYER_FRAMES: Record<Dir, number> = { down: 6, left: 7, right: 8, up: 9 };
@@ -192,6 +194,9 @@ export class ValleyScene extends Phaser.Scene {
   private players = new Map<string, PlayerSprite>();
   private resources = new Map<number, { view: ResourceView; sprite: Phaser.GameObjects.Sprite; shadow?: Phaser.GameObjects.Image }>();
   private scenery!: Scenery;
+  private mist: MistLayer | null = null;
+  private meal = '';
+  private lanterns = new Map<number, Phaser.GameObjects.Image>(); // the glow of each grown lanterne des brumes
   private faded = new Set<Phaser.GameObjects.Image | Phaser.GameObjects.Sprite>();
   private plots = new Map<string, PlotSprite>();
   private creatures = new Map<number, CreatureSprite>();
@@ -243,6 +248,8 @@ export class ValleyScene extends Phaser.Scene {
 
     const markers = map.getObjectLayer(LAYER_MARKERS)?.objects ?? [];
     this.scenery = new Scenery(this, map, markers);
+    const mistField = mistFromMap(map);
+    if (mistField) this.mist = new MistLayer(this, mistField);
     for (const [name, frame] of [[MARKER_BED, F_BED], [MARKER_CHEST, F_CHEST]] as const) {
       const o = markers.find((m) => m.name === name);
       if (!o) continue;
@@ -464,6 +471,7 @@ export class ValleyScene extends Phaser.Scene {
     this.updateTamingCard();
     this.updateGhost();
     this.updateSky();
+    this.updateMist(time, delta);
     this.updateGlows();
   }
 
@@ -861,7 +869,10 @@ export class ValleyScene extends Phaser.Scene {
         this.village.setBonds(msg.bonds ?? []);
         this.hud.setStats(msg.stats);
         this.cook.setMeal(msg.stats.meal ?? '');
+        this.meal = msg.stats.meal ?? '';
         this.hurt = msg.stats.hp < msg.stats.maxHp;
+        this.mist?.field.load(msg.explored);
+        this.mist?.invalidate();
         msg.creatures.forEach((c) => this.upsertCreature(c));
         msg.buildings.forEach((b) => this.upsertBuilding(b));
         this.claim = msg.claim;
@@ -910,6 +921,7 @@ export class ValleyScene extends Phaser.Scene {
       case 'stats':
         this.hud.setStats(msg.stats);
         this.cook.setMeal(msg.stats.meal ?? '');
+        this.meal = msg.stats.meal ?? '';
         this.hurt = msg.stats.hp < msg.stats.maxHp;
         break;
       case 'notice':
@@ -1007,6 +1019,8 @@ export class ValleyScene extends Phaser.Scene {
     this.players.clear();
     this.resources.forEach((r) => r.sprite.destroy());
     this.resources.clear();
+    this.lanterns.forEach((g) => g.destroy());
+    this.lanterns.clear();
     this.resourceAt.clear();
     this.replacePlots([]);
     [...this.creatures.keys()].forEach((id) => this.removeCreature(id, false));
@@ -1569,6 +1583,51 @@ export class ValleyScene extends Phaser.Scene {
     }
     this.resources.set(view.id, { view, sprite, shadow });
     this.resourceAt.set(key, view.id);
+    this.lanternGlow(view);
+  }
+
+  /** A grown lanterne des brumes glimmers, even through the mist. */
+  private lanternGlow(view: ResourceView): void {
+    const lit = view.kind === LANTERN && !view.removed && !view.depleted && view.stage >= 1;
+    const glow = this.lanterns.get(view.id);
+    if (!lit) {
+      glow?.destroy();
+      this.lanterns.delete(view.id);
+      return;
+    }
+    if (glow) return;
+    const g = this.add
+      .image(view.x * TILE + TILE / 2, view.y * TILE + TILE / 2 + 2, 'glow-mist')
+      .setDepth(2e6 + 0.4)
+      .setScale(0.7)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    g.setData('phase', (view.id * 0.73) % (Math.PI * 2));
+    this.lanterns.set(view.id, g);
+  }
+
+  /**
+   * The mist: what the player sees through it now and has seen before, the
+   * creatures it hides, and the lanterns that glimmer in it.
+   */
+  private updateMist(time: number, delta: number): void {
+    const dark = this.night.alpha;
+    for (const g of this.lanterns.values()) {
+      const pulse = 0.5 + 0.5 * Math.sin(time / 900 + (g.getData('phase') as number));
+      g.setAlpha(Math.min(1, 0.15 + dark * 1.1 + pulse * 0.15));
+    }
+    const me = this.players.get(this.me)?.sprite;
+    if (!this.mist || !me) return;
+    const r = mistSight(this.content, this.meal);
+    if (this.mist.field.explore(Math.floor(me.x / TILE), Math.floor(me.y / TILE), r)) this.mist.invalidate();
+    this.mist.update(delta, me.x, me.y, r);
+  }
+
+  /** Whether the mist hides tile (x, y) from the player now. */
+  private hiddenByMist(x: number, y: number): boolean {
+    const me = this.players.get(this.me)?.sprite;
+    if (!this.mist || !me) return false;
+    const r = mistSight(this.content, this.meal);
+    return !this.mist.field.visible(x, y, Math.floor(me.x / TILE), Math.floor(me.y / TILE), r);
   }
 
   /** Crowns between the camera and the player fade, so nobody is lost behind leaves. */
@@ -1752,12 +1811,30 @@ export class ValleyScene extends Phaser.Scene {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
     tex.refresh();
+    // The lanternes des brumes: a cold, small glow.
+    const ms = 40;
+    const mt = this.textures.createCanvas('glow-mist', ms, ms);
+    if (!mt) return;
+    const mc = mt.getContext();
+    const mg = mc.createRadialGradient(ms / 2, ms / 2, 0, ms / 2, ms / 2, ms / 2);
+    mg.addColorStop(0, 'rgba(150, 255, 235, 0.7)');
+    mg.addColorStop(0.35, 'rgba(110, 220, 210, 0.25)');
+    mg.addColorStop(1, 'rgba(90, 200, 200, 0)');
+    mc.fillStyle = mg;
+    mc.fillRect(0, 0, ms, ms);
+    mt.refresh();
   }
 
   private updateGlows(): void {
     const dark = this.night.alpha;
     for (const c of this.creatures.values()) {
-      if (c.glow) c.glow.setPosition(c.sprite.x, c.sprite.y).setAlpha(Math.min(1, dark * 1.6));
+      // In the mist, creatures beyond sight are not seen at all.
+      const seen = !this.hiddenByMist(c.view.x, c.view.y);
+      c.sprite.setVisible(seen);
+      c.bar.setVisible(seen);
+      c.alert.setVisible(seen);
+      c.tag.setVisible(seen && !!c.view.owner);
+      if (c.glow) c.glow.setPosition(c.sprite.x, c.sprite.y).setAlpha(seen ? Math.min(1, dark * 1.6) : 0);
       if (c.tag.visible) c.tag.setPosition(c.sprite.x, c.sprite.y - (c.view.hp < c.view.maxHp ? 11 : 8));
       if (c.alert.text) c.alert.setPosition(c.sprite.x, c.sprite.y - 10);
     }

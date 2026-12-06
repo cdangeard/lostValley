@@ -45,6 +45,8 @@ const (
 	tGrassBlue
 	// The giant tree's trunk, where the valley's first sleeper makes camp.
 	tRoots
+	// The Bois des Brumes.
+	tMistForest
 	terrainCount
 )
 
@@ -137,6 +139,9 @@ const (
 	fFlowerBud
 	fFlower
 	fStele
+	// The Bois des Brumes: lanternes des brumes, young then grown.
+	fLanternSmall
+	fLantern
 	entityCount
 )
 
@@ -270,6 +275,7 @@ func drawTerrain(rng *rand.Rand) image.Image {
 	c.speckle(tWall, r2, 8, hex("#7d5838"))
 	drawWildTerrain(c)
 	drawRoots(c)
+	drawMistTerrain(c)
 	return c.img
 }
 
@@ -324,6 +330,7 @@ func drawEntities(rng *rand.Rand) image.Image {
 	drawVillagers(c)
 	drawKitchenGarden(c)
 	drawNature(c)
+	drawLanterns(c)
 	return c.img
 }
 
@@ -853,7 +860,7 @@ const (
 )
 
 func buildMap(rng *rand.Rand) tiledMap {
-	return widen(firstValley(rng))
+	return mistWood(widen(firstValley(rng)))
 }
 
 // firstValley builds the valley of the first phases. Its random draws must

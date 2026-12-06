@@ -12,6 +12,7 @@ const (
 	LayerGround    = "sol"
 	LayerResources = "ressources"
 	LayerMarkers   = "reperes"
+	LayerMist      = "brume" // a hidden tile layer: any tile marks mist
 	MarkerSpawn    = "apparition"
 	MarkerBed      = "lit"
 	MarkerChest    = "coffre"  // the house chest: what is in it is never lost
@@ -35,6 +36,7 @@ type Map struct {
 	water         []bool
 	edge          []bool
 	biome         []string
+	mist          []bool
 	biomeTiles    map[string][]Point
 	Resources     []ResourceSpawn
 	// Steles are old standing stones, with what is carved on them.
@@ -80,6 +82,11 @@ func (m *Map) Biome(p Point) string {
 		return ""
 	}
 	return m.biome[p.Y*m.Width+p.X]
+}
+
+// Mist reports whether the mist lies on p.
+func (m *Map) Mist(p Point) bool {
+	return m.InBounds(p) && m.mist[p.Y*m.Width+p.X]
 }
 
 // BiomeTiles lists the tiles of a biome, row by row.
@@ -197,7 +204,7 @@ func ParseMap(raw []byte) (*Map, error) {
 	n := f.Width * f.Height
 	m := &Map{Width: f.Width, Height: f.Height, TileSize: f.TileWidth,
 		blocked: make([]bool, n), cultivable: make([]bool, n), water: make([]bool, n), edge: make([]bool, n),
-		biome: make([]string, n), biomeTiles: map[string][]Point{}, Steles: map[Point]string{}}
+		biome: make([]string, n), mist: make([]bool, n), biomeTiles: map[string][]Point{}, Steles: map[Point]string{}}
 	ts := float64(f.TileWidth)
 	foundGround, foundSpawn := false, false
 	for _, l := range f.Layers {
@@ -219,6 +226,13 @@ func ParseMap(raw []byte) (*Map, error) {
 				}
 			}
 			foundGround = true
+		case l.Name == LayerMist && l.Type == "tilelayer":
+			if len(l.Data) != f.Width*f.Height {
+				return nil, fmt.Errorf("parse tiled map: layer %q has %d tiles, want %d", l.Name, len(l.Data), f.Width*f.Height)
+			}
+			for i, gid := range l.Data {
+				m.mist[i] = gid != 0
+			}
 		case l.Name == LayerResources && l.Type == "objectgroup":
 			for _, o := range l.Objects {
 				kind := o.Type

@@ -106,6 +106,9 @@ type PlayerState struct {
 	Talents []string       `json:"talents,omitempty"`
 	Meal    string         `json:"meal,omitempty"`  // the dish eaten today
 	Cards   []CardState    `json:"cards,omitempty"` // captured creatures; empty Kind: free slot
+	// Explored is where the player has seen through the mist (see
+	// protocol.Welcome.Explored).
+	Explored string `json:"explored,omitempty"`
 }
 
 // CardState is a saved creature card.
@@ -154,7 +157,7 @@ func (d *Domain) Snapshot(now time.Time) (*Snapshot, []Event) {
 	for _, p := range d.sortedPlayers() {
 		ps := PlayerState{ID: p.ID, Name: p.Name, X: p.Pos.X, Y: p.Pos.Y, Facing: p.Facing,
 			Tools: append([]string{}, p.Tools...), Bag: p.bagCopy(), Energy: p.Energy, HP: p.HP, Water: p.Water,
-			Level: p.Level, XP: p.XP, Meal: p.Meal, Cards: d.cardStates(p)}
+			Level: p.Level, XP: p.XP, Meal: p.Meal, Cards: d.cardStates(p), Explored: encodeExplored(p.explored)}
 		for id := range p.Talents {
 			ps.Talents = append(ps.Talents, id)
 		}
@@ -231,6 +234,7 @@ func (d *Domain) Restore(s *Snapshot) {
 			p.Bag[k] = v
 		}
 		p.Energy, p.Water = ps.Energy, ps.Water
+		p.explored = d.decodeExplored(ps.Explored)
 		p.Level, p.XP = max(1, ps.Level), ps.XP
 		if tree := d.content.Constellation; tree != nil {
 			for _, id := range ps.Talents {

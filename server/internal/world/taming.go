@@ -388,6 +388,7 @@ func (d *Domain) swapWithPet(p *Player, pet *Creature) bool {
 		return false
 	}
 	pet.Pos, p.Pos = p.Pos, target
+	d.explore(p)
 	pet.Facing = dirTo(target, pet.Pos)
 	return true
 }

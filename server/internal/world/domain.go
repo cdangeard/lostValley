@@ -75,6 +75,7 @@ type Player struct {
 	readyAt  time.Time
 	turnAt   int               // combat tick of this player's next turn while au pas
 	turn     protocol.TurnView // last combat state sent to the player
+	explored []bool            // tiles of mist the player has seen through
 }
 
 func (p *Player) view() protocol.PlayerView {
@@ -221,6 +222,7 @@ func (d *Domain) Join(id, name string, now time.Time) []Event {
 	}
 	p.Online = true
 	p.Sleeping = false
+	d.explore(p)
 	p.turn = protocol.TurnView{}
 	p.turnAt = d.ct
 	events = append(events, d.playerEvent(p))
@@ -280,6 +282,7 @@ func (d *Domain) Welcome(id, mapName string) protocol.Welcome {
 		w.Turn = d.turnView(p)
 		w.Progress = d.progressView(p)
 		w.Cards = d.cardViews(p)
+		w.Explored = encodeExplored(p.explored)
 	}
 	return w
 }
@@ -350,6 +353,7 @@ func (d *Domain) Move(id, dir string, now time.Time) Result {
 	}
 	p.Facing = dir
 	p.Pos = target
+	d.explore(p)
 	events := []Event{d.playerEvent(p)}
 	if !d.engaged(p) {
 		events = append(events, d.petsTrail(p)...)

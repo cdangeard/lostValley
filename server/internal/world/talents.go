@@ -47,6 +47,7 @@ const (
 	ModNight        = "nuit"                 // damage at night
 	ModGreenThumb   = "mainVerte"            // keystone: see the constellation file
 	ModPackLeader   = "meneurDeMeute"        // keystone: see the constellation file
+	ModMistSight    = "vueBrume"             // tiles more of sight in the mist
 	modToolDmgStart = "degats"               // degatsHoue, degatsFaux… damage with one tool
 )
 
@@ -54,7 +55,7 @@ var knownMods = map[string]bool{
 	ModYield: true, ModSeedBack: true, ModMutation: true, ModCan: true, ModDew: true, ModSaveEnergy: true,
 	ModTrust: true, ModProduction: true, ModPetHP: true, ModPetDamage: true, ModMimicMore: true,
 	ModMaterials: true, ModEnergyMax: true, ModBuildSaving: true, ModFence: true,
-	ModHPMax: true, ModDodge: true, ModNight: true, ModGreenThumb: true, ModPackLeader: true,
+	ModHPMax: true, ModDodge: true, ModNight: true, ModGreenThumb: true, ModPackLeader: true, ModMistSight: true,
 	"degatsHoue": true, "degatsFaux": true, "degatsHache": true, "degatsPioche": true,
 }
 

@@ -36,6 +36,8 @@ const PALETTE: Record<string, string> = {
   u: '#5a3fa8', // berry
   U: '#9a84e0', // light berry
   e: '#c0473a', // mushroom cap
+  i: '#7fe0d4', // mist lantern glow
+  I: '#d4fff6', // its bright heart
 };
 
 const MAPS: Record<string, string[]> = {
@@ -457,6 +459,26 @@ MAPS['fleur-des-pres'] = [
   '..kgk.....',
   '...g......',
 ];
+MAPS['spore-lumineuse'] = [
+  '....I.....',
+  '...kik....',
+  '..kiIik...',
+  '.kiIIIik..',
+  '..kiIik...',
+  '...kik....',
+  '.I..k..I..',
+  '..........',
+];
+MAPS['infusion-des-brumes'] = [
+  '...I.I....',
+  '....I.....',
+  '.kkkkkkk..',
+  '.kiiIiikkk',
+  '.kiIIIik.k',
+  '.kiiiiikkk',
+  '..kiiik...',
+  '...kkk....',
+];
 MAPS['confiture-de-baies'] = [
   '..kkkkk...',
   '..kcpck...',
@@ -490,7 +512,7 @@ const SPRITE_FRAMES: Record<string, number> = {
   'loup-ronce': 40,
   'hibou-lanterne': 42,
 };
-const SHEET_FRAMES = 81; // frames in entities.png
+const SHEET_FRAMES = 83; // frames in entities.png
 
 /**
  * HTML for an item's icon at `px` pixels: a drawn icon, a frame of the
