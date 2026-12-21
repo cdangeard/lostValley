@@ -3,6 +3,8 @@
  * extra image file. Crops and villagers reuse the frames of entities.png.
  */
 
+import { BUILDING_FRAMES } from './buildingFrames';
+
 const PALETTE: Record<string, string> = {
   k: '#2b1d14', // outline
   w: '#8a5a2e', // wood
@@ -340,6 +342,27 @@ const MAPS: Record<string, string[]> = {
     '..kdk..',
     '...k...',
   ],
+  eclair: [
+    '...kkk',
+    '..kYYk',
+    '.kYYk.',
+    'kYYYkk',
+    'kkkYYk',
+    '.kYYk.',
+    '.kyk..',
+    '.kk...',
+  ],
+  carnet: [
+    '.kkkkkkkk.',
+    'kWwwwwwwrk',
+    'kWwwwwwwrk',
+    'kWwyyyywwk',
+    'kWwwwwwwwk',
+    'kWwyyyywwk',
+    'kWwwwwwwwk',
+    'kcccccccck',
+    '.kkkkkkkk.',
+  ],
   goutte: [
     '..k..',
     '.kBk.',
@@ -534,6 +557,18 @@ export function iconHtml(item: string, px = 24): string {
 /** A frame of entities.png, scaled to `px`. */
 export function spriteHtml(name: string, px: number): string {
   const f = SPRITE_FRAMES[name];
-  if (f === undefined) return '';
+  return f === undefined ? '' : frameHtml(f, px);
+}
+
+/** A building's picture, `cols` tiles wide, fitted in a square of `px`. */
+export function buildingHtml(kind: string, cols: number, px: number): string {
+  const frames = BUILDING_FRAMES[kind];
+  if (!frames) return '';
+  const rows = Math.ceil(frames.length / cols);
+  const tile = Math.floor(px / Math.max(cols, rows));
+  return `<span class="batiment" style="grid-template-columns:repeat(${cols},${tile}px)">${frames.map((f) => frameHtml(f, tile)).join('')}</span>`;
+}
+
+function frameHtml(f: number, px: number): string {
   return `<span class="icon sprite" style="width:${px}px;height:${px}px;background-size:${SHEET_FRAMES * px}px ${px}px;background-position:${-f * px}px 0"></span>`;
 }

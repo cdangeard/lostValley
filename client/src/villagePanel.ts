@@ -1,7 +1,8 @@
 import { iconHtml, spriteHtml } from './icons';
 import { itemLabel, type Content } from './content';
+import { esc, needHtml } from './html';
 import type { BondView, DialogueMsg } from './net/protocol';
-import { canCraft, heartsText, helpLabel, nextStep, recipeLabel, stageLabel, TASTE_MARK, Tastes } from './villagers';
+import { canCraft, heartsText, helpLabel, nextStep, stageLabel, TASTE_MARK, Tastes } from './villagers';
 
 const MOOD_NOTE: Record<string, string> = {
   adore: 'adore ce cadeau',
@@ -26,6 +27,7 @@ export class VillagePanel {
   private tools = new Set<string>();
   private workshop = false;
   private giving = false;
+  private shown = false;
 
   constructor(
     private readonly content: Content,
@@ -54,7 +56,7 @@ export class VillagePanel {
   }
 
   get open(): boolean {
-    return this.panel.classList.contains('show');
+    return this.shown;
   }
 
   private name(id: string): string {
@@ -153,24 +155,18 @@ export class VillagePanel {
         `<div class="line${msg.mood === 'scene' ? ' scene' : ''}">${esc(this.lines[0] ?? '')}</div>${more ? '' : note}` +
         `<div class="actions">` +
         (more
-          ? `<button type="button" data-act="next">Suite (E)</button>`
+          ? `<button type="button" data-act="next"><kbd>E</kbd> Suite</button>`
           : `<button type="button" data-act="gift"${b.gifted ? ' title="Déjà un cadeau aujourd\'hui"' : ''}>Offrir…</button>` +
-            `<button type="button" data-act="close">Au revoir (E)</button>`) +
+            `<button type="button" data-act="close"><kbd>E</kbd> Au revoir</button>`) +
         `</div>`;
     }
     this.box.innerHTML = head + body;
     this.box.classList.add('show');
   }
 
-  toggle(): boolean {
-    const show = !this.open;
-    this.panel.classList.toggle('show', show);
-    if (show) this.renderPanel();
-    return show;
-  }
-
-  hide(): void {
-    this.panel.classList.remove('show');
+  show(open: boolean): void {
+    this.shown = open;
+    if (open) this.renderPanel();
   }
 
   private renderPanel(): void {
@@ -197,23 +193,21 @@ export class VillagePanel {
       ? [r.bouquet, r.pendentif]
           .map((item) => {
             const ok = this.workshop && canCraft(item, this.bag, this.content);
+            const needs = Object.entries(r.recettes[item] ?? {})
+              .map(([i, n]) => needHtml(iconHtml(i, 18), itemLabel(i, this.content), this.bag[i] ?? 0, n))
+              .join('');
             return (
               `<button type="button" class="craft" data-craft="${esc(item)}"${ok ? '' : ' disabled'}>` +
               `<b>${esc(itemLabel(item, this.content))}</b> <span class="count">${this.bag[item] ?? 0}</span>` +
-              `<span class="cost">${esc(recipeLabel(item, this.content))}</span></button>`
+              `<span class="needs">${needs}</span></button>`
             );
           })
           .join('')
       : '';
     this.panel.innerHTML =
-      `<div class="title">Villageois (R pour fermer)</div>` +
       (rows.length
         ? rows.join('')
         : '<div class="empty">Personne ne s’est encore installé. Fais grandir ton domaine : un atelier, une créature apprivoisée, une forêt qui recule…</div>') +
       `<div class="title">À fabriquer${this.workshop ? '' : ' (il faut un atelier)'}</div>${crafts}`;
   }
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
