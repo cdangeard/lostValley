@@ -37,12 +37,16 @@ export function loadScenery(load: Phaser.Loader.LoaderPlugin): void {
   load.image('pond', 'tiles/pond.png');
   load.image('ripples', 'tiles/ripples.png');
   load.image('mist', 'tiles/mist.png');
-  load.spritesheet('trees', 'sprites/trees.png', { frameWidth: 48, frameHeight: 64 });
+  load.image('clouds', 'tiles/clouds.png');
   load.image('giant-tree', 'sprites/giant-tree.png');
 }
 
 export class Scenery {
   readonly talls: Tall[] = [];
+  /** Where the lantern of the giant tree's hollow hangs, if there is one. */
+  readonly lantern: { x: number; y: number } | null = null;
+  private ground: Phaser.GameObjects.Image;
+  private look = 'ground';
   private river: Phaser.GameObjects.TileSprite;
   private riverGlints: Phaser.GameObjects.TileSprite;
   private pond: Phaser.GameObjects.TileSprite;
@@ -69,7 +73,7 @@ export class Scenery {
       this.river.setMask(mask);
       this.riverGlints.setMask(mask);
     }
-    add.image(0, 0, 'ground').setOrigin(0).setDepth(-1);
+    this.ground = add.image(0, 0, 'ground').setOrigin(0).setDepth(-1);
 
     this.makeTextures();
 
@@ -77,7 +81,8 @@ export class Scenery {
     if (giant) {
       const footX = (giant.x ?? 0) + (giant.width ?? 0) / 2;
       const footY = (giant.y ?? 0) + (giant.height ?? 0);
-      this.shadow(footX + 6, footY - 2, 150, 40);
+      this.shadow(footX + 4, footY - 5, 128, 26);
+      this.lantern = { x: footX - 1, y: footY - 22 };
       const tree = add
         .image(footX, footY, 'giant-tree')
         .setOrigin(GIANT.footX / GIANT.w, GIANT.footY / GIANT.h)
@@ -103,7 +108,23 @@ export class Scenery {
 
   /** A soft shadow on the ground, its centre at (x, y). */
   shadow(x: number, y: number, w: number, h: number): Phaser.GameObjects.Image {
-    return this.scene.add.image(x, y, 'shadow').setDisplaySize(w, h).setDepth(-0.5).setAlpha(0.55);
+    return this.scene.add.image(x, y, 'shadow').setDisplaySize(w, h).setDepth(-0.5).setAlpha(0.28);
+  }
+
+  /** Paint the ground for the season; its picture is only loaded when needed. */
+  setSeason(season: string): void {
+    const want = { Automne: 'ground-automne', Hiver: 'ground-hiver' }[season] ?? 'ground';
+    if (want === this.look) return;
+    this.look = want;
+    if (this.scene.textures.exists(want)) {
+      this.ground.setTexture(want);
+      return;
+    }
+    this.scene.load.image(want, `tiles/${want}.png`);
+    this.scene.load.once(`filecomplete-image-${want}`, () => {
+      if (this.look === want) this.ground.setTexture(want);
+    });
+    this.scene.load.start();
   }
 
   update(time: number, delta: number): void {
@@ -171,12 +192,9 @@ export class Scenery {
   private makeTextures(): void {
     const tex = this.scene.textures;
     if (!tex.exists('shadow')) {
-      // A soft ellipse, darker in the middle.
+      // A flat, cool ellipse.
       const g = this.scene.add.graphics();
-      for (let i = 0; i < 8; i++) {
-        const k = 1 - i / 8;
-        g.fillStyle(0x0b1a12, 0.12).fillEllipse(32, 12, 64 * k, 24 * k);
-      }
+      g.fillStyle(0x14204a, 1).fillEllipse(32, 12, 64, 24);
       g.generateTexture('shadow', 64, 24);
       g.destroy();
     }
