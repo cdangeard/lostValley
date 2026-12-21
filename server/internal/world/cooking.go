@@ -27,6 +27,9 @@ func (d *Domain) setMeal(p *Player, dish string) {
 	p.Meal = dish
 	p.mealMods = map[string]int{}
 	for k, v := range def.Bonus {
+		if p.mods[ModFeast] > 0 {
+			v *= 2
+		}
 		p.mealMods[k] = v
 	}
 }
@@ -50,12 +53,14 @@ func (d *Domain) Cook(id, dish string, now time.Time) Result {
 			return Result{Reason: ReasonNoItem}
 		}
 	}
-	for in, n := range def.Ingredients {
-		if p.Bag[in] -= n; p.Bag[in] <= 0 {
-			delete(p.Bag, in)
+	if !d.chance(p.mod(ModSaveFood)) {
+		for in, n := range def.Ingredients {
+			if p.Bag[in] -= n; p.Bag[in] <= 0 {
+				delete(p.Bag, in)
+			}
 		}
 	}
-	p.Bag[dish]++
+	p.Bag[dish] += 1 + d.extra(p.mod(ModDoubleDish))
 	events := []Event{d.bagEvent(p), notice(p.ID, protocol.NoticeCooked, dish)}
 	events = append(events, d.gainXP(p, XPCook)...)
 	return d.afterAction(p, d.content.Combat.MoveTicks, now, UseCooldown, events)
@@ -75,8 +80,8 @@ func (d *Domain) eatDish(p *Player, dish string) ([]Event, string) {
 		delete(p.Bag, dish)
 	}
 	d.setMeal(p, dish)
-	p.HP = min(d.maxHP(p), p.HP+def.HP)
-	p.Energy = min(d.maxEnergy(p), p.Energy+def.Energy)
+	p.HP = min(d.maxHP(p), p.HP+def.HP+p.mod(ModMealHP))
+	p.Energy = min(d.maxEnergy(p), p.Energy+def.Energy+p.mod(ModMealEnergy))
 	d.clampStats(p) // the previous dish's bonus may have raised a maximum
 	return []Event{d.bagEvent(p), d.statsEvent(p), d.playerEvent(p), notice(p.ID, protocol.NoticeAte, dish)}, ""
 }

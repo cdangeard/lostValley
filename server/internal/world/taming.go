@@ -48,11 +48,10 @@ func (d *Domain) night() bool {
 
 // creatureMaxHP is a creature's health; tamed ones get their player's talents.
 func (d *Domain) creatureMaxHP(c *Creature) int {
-	hp := d.cdef(c).HP
 	if o := d.players[c.Owner]; o != nil {
-		hp += o.mod(ModPetHP)
+		return d.petMaxHP(o, c.Kind)
 	}
-	return hp
+	return d.cdef(c).HP
 }
 
 func (d *Domain) isHabitat(kind string) bool {
@@ -128,7 +127,7 @@ func (d *Domain) petsAfterTalents(p *Player) []Event {
 	}
 	for _, card := range p.Cards {
 		if card != nil && card.Out == "" {
-			card.HP = min(card.HP, d.content.Creatures[card.Kind].HP+p.mod(ModPetHP))
+			card.HP = min(card.HP, d.petMaxHP(p, card.Kind))
 		}
 	}
 	return append(events, d.cardsEvent(p))
@@ -331,7 +330,7 @@ func (d *Domain) capture(p *Player, c *Creature) Result {
 	if slot < 0 {
 		return Result{OK: true, Events: []Event{notice(p.ID, protocol.NoticeNoCard, "")}}
 	}
-	maxHP := d.content.Creatures[c.Kind].HP + p.mod(ModPetHP)
+	maxHP := d.petMaxHP(p, c.Kind)
 	p.Cards[slot] = &Card{Kind: c.Kind, HP: maxHP}
 	events := []Event{d.removeCreature(c, protocol.GoneCaptured), d.cardsEvent(p), notice(p.ID, protocol.NoticeCaptured, c.Kind)}
 	return Result{OK: true, Events: append(events, d.gainXP(p, XPTame)...)}
@@ -658,6 +657,9 @@ func (d *Domain) petStrike(c, target *Creature) []Event {
 // hurtPet is a blow on a captured creature. Worn out, a summoned one goes
 // back into its card, an installed one rests at home, until morning.
 func (d *Domain) hurtPet(c *Creature, dmg int) []Event {
+	if o := d.players[c.Owner]; o != nil && dmg > 0 {
+		dmg = max(1, dmg-o.mod(ModPetArmor))
+	}
 	c.HP -= dmg
 	events := []Event{{Msg: protocol.Hit{T: protocol.TypeHit, Target: protocol.HitCreature, ID: strconv.Itoa(c.ID), X: c.Pos.X, Y: c.Pos.Y, Amount: dmg}}}
 	if c.HP > 0 {
@@ -685,11 +687,15 @@ func (d *Domain) petsMorning() []Event {
 		}
 		tm := d.cdef(c).Taming
 		if b := d.buildings[c.Home]; b != nil && c.Mode == protocol.ModeHome && tm.Role == RoleProduction && c.Fed {
-			n := 1
-			if o := d.players[c.Owner]; o != nil && d.chance(o.mod(ModProduction)) {
-				n++
+			n, stock := 1, tm.StockMax
+			if o := d.players[c.Owner]; o != nil {
+				n += d.extra(o.mod(ModProduction))
+				stock += o.mod(ModStock)
+				if o.mod(ModBoundSouls) > 0 {
+					n = 0
+				}
 			}
-			b.Ready = min(tm.StockMax, b.Ready+n)
+			b.Ready = max(b.Ready, min(stock, b.Ready+n))
 			events = append(events, d.buildingEvent(b))
 		}
 		c.Fed = false
@@ -702,7 +708,7 @@ func (d *Domain) petsMorning() []Event {
 		for _, card := range p.Cards {
 			if card != nil && card.Out == "" {
 				card.Fed, card.Resting = false, false
-				card.HP = d.content.Creatures[card.Kind].HP + p.mod(ModPetHP)
+				card.HP = d.petMaxHP(p, card.Kind)
 				changed = true
 			}
 		}

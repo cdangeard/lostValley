@@ -41,5 +41,7 @@ describe('mist', () => {
     const content = { brume: { vue: 4, vueMonstres: 3 }, cuisine: { 'infusion-des-brumes': { ingredients: {}, bonus: { vueBrume: 2 } } } } as unknown as Content;
     expect(mistSight(content, '')).toBe(4);
     expect(mistSight(content, 'infusion-des-brumes')).toBe(6);
+    expect(mistSight(content, '', { vueBrume: 3 })).toBe(7);
+    expect(mistSight(content, 'infusion-des-brumes', { vueBrume: 1, grandFestin: 1 })).toBe(9);
   });
 });

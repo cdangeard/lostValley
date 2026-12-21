@@ -123,6 +123,9 @@ func (d *Domain) mimic(p *Player, a mimicAct) []Event {
 	}
 	job := a
 	c.job, c.jobLeft = &job, mimicRepeats+p.mod(ModMimicMore)
+	if p.mod(ModBoundSouls) > 0 {
+		c.jobLeft *= 2
+	}
 	return []Event{d.creatureEvent(c)}
 }
 

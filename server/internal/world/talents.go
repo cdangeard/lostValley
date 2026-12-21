@@ -49,13 +49,68 @@ const (
 	ModPackLeader   = "meneurDeMeute"        // keystone: see the constellation file
 	ModMistSight    = "vueBrume"             // tiles more of sight in the mist
 	modToolDmgStart = "degats"               // degatsHoue, degatsFaux… damage with one tool
+
+	ModGrowth       = "croissance"         // % chance each morning that your watered crop grows one more day
+	ModWideCan      = "arrosageLarge"      // % chance to water the two plots beside for free
+	ModDryDays      = "patience"           // dry days more before your crops wither
+	ModDoubleDish   = "platDouble"         // % chance to cook one more dish
+	ModMealHP       = "soinRepas"          // health more from anything eaten
+	ModMealEnergy   = "energieRepas"       // energy more from dishes
+	ModSaveFood     = "epargneIngredients" // % chance to cook without using the ingredients
+	ModDoubleRation = "rationDouble"       // % chance each crop on your rack gives one more ration
+	ModPicking      = "cueillette"         // % chance a hand-picked plant gives one more
+	ModRegrow       = "repousseVive"       // % less time before what you took grows back
+	ModMowSeed      = "grainesFauchage"    // % chance of a seed more when mowing
+	ModMowOblivion  = "oubliFauchage"      // % added to the chance of a seed of oblivion when mowing
+	ModStealth      = "discretion"         // tiles less at which creatures notice you
+	ModLoot         = "butin"              // % chance of one more of each thing a creature leaves
+	ModAmbush       = "embuscade"          // damage to a creature that hunts nobody
+	ModCrit         = "critique"           // % chance a blow does double damage
+	ModArmor        = "armure"             // damage taken off each blow you receive
+	ModKillHeal     = "secondSouffle"      // health back when you defeat a creature
+	ModFriendship   = "amitie"             // % more friendship from chats and gifts
+	ModChat         = "bavardage"          // friendship points more for the first chat of the day
+	ModKeepGift     = "cadeauGarde"        // % chance a gift stays in your bag
+	ModLateRiser    = "veille"             // energy more after fainting
+	ModDoubleStrike = "doubleCoup"         // % chance a blow on a tree or rock counts twice
+	ModMend         = "reparation"         // health your fences get back each morning
+	ModPetArmor     = "armureCompagnons"   // damage taken off each blow your creatures receive
+	ModStock        = "stockHabitat"       // products more a habitat can hold
+	ModWildGarden   = "jardinSauvage"      // keystone: see the constellation file
+	ModFeast        = "grandFestin"        // keystone
+	ModForestPact   = "pacteForet"         // keystone
+	ModMistChild    = "enfantBrume"        // keystone
+	ModGlassBlade   = "lameDeVerre"        // keystone
+	ModOpenHand     = "coeurSurLaMain"     // keystone
+	ModRelentless   = "acharnement"        // keystone
+	ModBoundSouls   = "amesLiees"          // keystone
 )
+
+// Caps on what stacked talents and dishes can reach: a dodge or a free swing
+// must stay a chance, however large the constellation grows.
+const (
+	maxDodge      = 60
+	maxSaveEnergy = 75
+	maxRegrowCut  = 60
+)
+
+// keystoneMods are the rules only a keystone may change: dishes cannot.
+var keystoneMods = map[string]bool{
+	ModGreenThumb: true, ModPackLeader: true, ModWildGarden: true, ModFeast: true, ModForestPact: true,
+	ModMistChild: true, ModGlassBlade: true, ModOpenHand: true, ModRelentless: true, ModBoundSouls: true,
+}
 
 var knownMods = map[string]bool{
 	ModYield: true, ModSeedBack: true, ModMutation: true, ModCan: true, ModDew: true, ModSaveEnergy: true,
 	ModTrust: true, ModProduction: true, ModPetHP: true, ModPetDamage: true, ModMimicMore: true,
 	ModMaterials: true, ModEnergyMax: true, ModBuildSaving: true, ModFence: true,
 	ModHPMax: true, ModDodge: true, ModNight: true, ModGreenThumb: true, ModPackLeader: true, ModMistSight: true,
+	ModGrowth: true, ModWideCan: true, ModDryDays: true, ModDoubleDish: true, ModMealHP: true, ModMealEnergy: true,
+	ModSaveFood: true, ModDoubleRation: true, ModPicking: true, ModRegrow: true, ModMowSeed: true, ModMowOblivion: true,
+	ModStealth: true, ModLoot: true, ModAmbush: true, ModCrit: true, ModArmor: true, ModKillHeal: true,
+	ModFriendship: true, ModChat: true, ModKeepGift: true, ModLateRiser: true, ModDoubleStrike: true, ModMend: true,
+	ModPetArmor: true, ModStock: true, ModWildGarden: true, ModFeast: true, ModForestPact: true, ModMistChild: true,
+	ModGlassBlade: true, ModOpenHand: true, ModRelentless: true, ModBoundSouls: true,
 	"degatsHoue": true, "degatsFaux": true, "degatsHache": true, "degatsPioche": true,
 }
 
@@ -204,12 +259,60 @@ func (d *Domain) recomputeMods(p *Player) {
 	}
 }
 
-func (d *Domain) maxHP(p *Player) int     { return d.content.Health.Max + p.mod(ModHPMax) }
-func (d *Domain) maxEnergy(p *Player) int { return d.content.Energy.Max + p.mod(ModEnergyMax) }
-func (d *Domain) canSize(p *Player) int   { return d.content.WateringCanSize + p.mod(ModCan) }
+func (d *Domain) maxHP(p *Player) int {
+	hp := d.content.Health.Max + p.mod(ModHPMax)
+	if p.mod(ModGlassBlade) > 0 {
+		hp /= 2
+	}
+	return max(1, hp)
+}
+
+func (d *Domain) maxEnergy(p *Player) int {
+	return max(10, d.content.Energy.Max+p.mod(ModEnergyMax))
+}
+
+func (d *Domain) canSize(p *Player) int { return d.content.WateringCanSize + p.mod(ModCan) }
 
 // chance rolls a percentage.
 func (d *Domain) chance(pct int) bool { return pct > 0 && d.rng.Intn(100) < pct }
+
+// extra is how many more a stacked percentage gives: 130 % is one for sure
+// and a 30 % chance of a second.
+func (d *Domain) extra(pct int) int {
+	n := max(0, pct) / 100
+	if d.chance(pct - 100*n) {
+		n++
+	}
+	return n
+}
+
+// canSpend reports whether p has the energy for a tool, or the stubbornness
+// (Acharnement) to pay with their health.
+func (d *Domain) canSpend(p *Player, cost int) bool {
+	return p.Energy >= cost || (p.mod(ModRelentless) > 0 && p.HP > 1)
+}
+
+// spendEnergy pays for a tool's use, checked with canSpend.
+func (d *Domain) spendEnergy(p *Player, cost int) []Event {
+	if d.chance(min(maxSaveEnergy, p.mod(ModSaveEnergy))) {
+		return []Event{d.statsEvent(p)}
+	}
+	if p.Energy >= cost {
+		p.Energy -= cost
+		return []Event{d.statsEvent(p)}
+	}
+	p.HP-- // Acharnement
+	return []Event{d.statsEvent(p), d.playerEvent(p)}
+}
+
+// petMaxHP is the health of a creature of this kind once captured by p.
+func (d *Domain) petMaxHP(p *Player, kind string) int {
+	hp := d.content.Creatures[kind].HP + p.mod(ModPetHP)
+	if p.mod(ModBoundSouls) > 0 {
+		hp *= 2
+	}
+	return hp
+}
 
 // clampStats keeps health, energy and water within the player's maximums
 // after talents changed them.
@@ -310,6 +413,7 @@ func (d *Domain) Talent(id, node, op string, now time.Time) Result {
 		return Result{Reason: ReasonNothing}
 	}
 	d.recomputeMods(p)
+	d.setMeal(p, p.Meal) // Grand festin changes what the dish of the day gives
 	d.clampStats(p)
 	events = append(events, d.progressEvent(p), d.statsEvent(p), d.playerEvent(p))
 	events = append(events, d.petsAfterTalents(p)...)

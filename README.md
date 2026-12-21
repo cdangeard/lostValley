@@ -151,14 +151,25 @@ en-têtes `Upgrade`/`Connection` pour `/ws`), ou ajoute `ports: ["8080:80"]` au 
 
 - **Expérience et niveaux** : récolter, labourer, semer, arroser, couper, dessoucher, construire,
   combattre, nourrir et apprivoiser donnent de l'expérience. Chaque niveau donne un point de talent.
-- **Constellation des Racines** (T) : 61 nœuds en quatre régions, **Terre** (cultures), **Sylve**
-  (créatures), **Forge** (construction, énergie) et **Lame** (combat), reliées par des ponts. On part
-  du cœur ; un point prend un nœud relié à ce qu'on a déjà. Petits nœuds, nœuds notables nommés, et
-  deux **pierres angulaires** : **Main verte** (l'arrosoir n'arrose plus ; tes semis poussent sans eau
-  un jour sur deux et à chaque pluie, ne fanent jamais et donnent le double) et **Meneur de meute**
-  (tes outils ne blessent plus, tes créatures font trois fois plus de dégâts). Retirer un point coûte
-  une **graine d'oubli** (une au départ, rarement trouvée en fauchant, et le pavot d'oubli en donne).
-  L'écran se zoome à la molette et se déplace en glissant ; clic pour prendre, clic droit pour retirer.
+- **Constellation des Racines** (T) : 245 nœuds en huit branches autour du cœur, **Terre** (cultures),
+  **Foyer** (cuisine), **Sylve** (créatures), **Brume** (exploration, ruse), **Lame** (combat),
+  **Veillée** (villageois), **Forge** (matériaux, énergie) et **Cueillette** (plantes sauvages),
+  reliées entre elles. Un point prend un nœud relié à ce qu'on a déjà ; le niveau 100 donne 99 points,
+  soit deux nœuds sur cinq : il faut choisir. Retirer un point coûte une **graine d'oubli** (une au
+  départ, rarement trouvée en fauchant, et le pavot d'oubli en donne).
+- **Pierres angulaires** : dix nœuds qui changent une règle, avec leur contrepartie. **Main verte**
+  (tes semis se passent d'eau, l'arrosoir n'arrose plus), **Jardin sauvage** (variantes sauvages
+  doublées, cultures ordinaires sans surplus), **Grand festin** (bonus du plat doublé, le cru ne rend
+  plus que 1 PV), **Meneur de meute** (créatures trois fois plus fortes, tes outils ne blessent plus),
+  **Âmes liées** (créatures plus endurantes, plus de production), **Enfant de la brume** (invisible
+  dans la brume, vu de plus loin ailleurs), **Lame de verre** (dégâts doublés, vie divisée par deux),
+  **Cœur sur la main** (cadeaux doublés, bavarder ne compte plus), **Acharnement** (travailler sans
+  énergie au prix de PV, réserve plus petite), **Pacte de la forêt** (cueillette doublée, une part de
+  moins des arbres et des rochers).
+- **Écran des talents** : molette pour zoomer, glisser pour se déplacer, clic pour prendre, clic droit
+  pour retirer. Un nœud lointain montre le chemin le plus court et se prend en une fois si on a assez
+  de points. À gauche : une recherche (« esquive », « pierre angulaire »…), les branches, et le total
+  de tes bonus.
 - **Apprivoisement** : on gagne la confiance en nourrissant (un repas par heure de jeu). La
   **chèvre-lichen** (blé, fève) est paisible ; le **hibou-lanterne** (dent de rongeur, fève) ne sort que
   la nuit ; le **loup-ronce** (ration, navet, dent de rongeur) attaque : il faut d'abord l'affaiblir
@@ -175,6 +186,8 @@ Tous ces réglages sont dans `assets/data/contenu.json`, lu par le serveur (règ
 (noms) : on équilibre sans toucher au code. Le serveur le lit au démarrage (`-content`). La
 constellation est dans `assets/data/constellation.json` (nœuds, positions, liens, modificateurs),
 validée par le serveur : chaque nœud doit être relié au cœur et n'utiliser que des modificateurs connus.
+Les talents pris sont sauvegardés par identifiant : on peut ajouter des nœuds, mais ni renommer, ni
+supprimer, ni détacher ceux qui existent, sinon les joueurs les perdent.
 
 Pour servir le client compilé directement depuis le serveur Go :
 

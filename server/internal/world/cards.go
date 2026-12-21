@@ -59,7 +59,7 @@ func (d *Domain) cardViews(p *Player) []protocol.CardView {
 		if card == nil {
 			continue
 		}
-		v := protocol.CardView{Kind: card.Kind, HP: card.HP, MaxHP: d.content.Creatures[card.Kind].HP + p.mod(ModPetHP),
+		v := protocol.CardView{Kind: card.Kind, HP: card.HP, MaxHP: d.petMaxHP(p, card.Kind),
 			Out: card.Out, Resting: card.Resting, Fed: card.Fed}
 		if c := d.outCreature(p, i); c != nil {
 			v.HP, v.Resting, v.Fed = c.HP, c.Resting, c.Fed

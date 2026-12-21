@@ -20,8 +20,8 @@ func TestConstellationFile(t *testing.T) {
 	if tree == nil {
 		t.Fatal("contenu.json should name the constellation")
 	}
-	if n := len(tree.Nodes); n < 55 || n > 70 {
-		t.Fatalf("%d nodes, the v1 aims at about 60", n)
+	if n := len(tree.Nodes); n < 230 || n > 260 {
+		t.Fatalf("%d nodes, the v2 aims at about 250", n)
 	}
 	// Distance from the heart, in points.
 	dist := map[string]int{tree.Heart: 0}
@@ -41,8 +41,8 @@ func TestConstellationFile(t *testing.T) {
 		regions[n.Region]++
 		if n.Type == NodeKeystone {
 			keystones++
-			if dist[n.ID] > 6 {
-				t.Errorf("keystone %s is %d points away; a tester should reach it in a session", n.ID, dist[n.ID])
+			if dist[n.ID] > 14 {
+				t.Errorf("keystone %s is %d points away; it should open early enough to shape a build", n.ID, dist[n.ID])
 			}
 		}
 		if n.Type != NodeHeart && len(n.Mods) == 0 {
@@ -52,11 +52,25 @@ func TestConstellationFile(t *testing.T) {
 			t.Errorf("node %s needs a description", n.ID)
 		}
 	}
-	if keystones != 2 {
-		t.Fatalf("%d keystones, want 2", keystones)
+	if keystones != 10 {
+		t.Fatalf("%d keystones, want 10", keystones)
 	}
-	for _, r := range []string{"terre", "sylve", "forge", "lame"} {
-		if regions[r] < 12 {
+	if max := c.Progress.MaxLevel - 1; 2*max > len(tree.Nodes) {
+		t.Fatalf("%d points for %d nodes: a build should leave most of the tree", max, len(tree.Nodes))
+	}
+	used := map[string]bool{}
+	for _, n := range tree.Nodes {
+		for k := range n.Mods {
+			used[k] = true
+		}
+	}
+	for k := range knownMods {
+		if !used[k] {
+			t.Errorf("no node gives %q", k)
+		}
+	}
+	for _, r := range []string{"terre", "sylve", "forge", "lame", "foyer", "brume", "veillee", "cueillette"} {
+		if regions[r] < 24 {
 			t.Errorf("region %s has %d nodes", r, regions[r])
 		}
 	}

@@ -401,11 +401,34 @@ func (d *Domain) useRack(p *Player, b *Building, now time.Time) Result {
 		{To: p.ID, Msg: protocol.Notice{T: protocol.TypeNotice, Code: protocol.NoticeDrying}}}}
 }
 
+// mendFences gives the fences of players with the Réparation talents some
+// health back; it runs every morning.
+func (d *Domain) mendFences() []Event {
+	var events []Event
+	for _, b := range d.sortedBuildings() {
+		o := d.players[b.Owner]
+		if b.Kind != BuildingFence || o == nil || o.mod(ModMend) <= 0 {
+			continue
+		}
+		full := d.content.Buildings[b.Kind].HP + o.mod(ModFence)
+		if b.HP < full {
+			b.HP = min(full, b.HP+o.mod(ModMend))
+			events = append(events, d.buildingEvent(b))
+		}
+	}
+	return events
+}
+
 // dryRacks turns each rack's load into rations; it runs every morning.
 func (d *Domain) dryRacks() {
-	for _, b := range d.buildings {
+	for _, b := range d.sortedBuildings() {
 		if b.Kind == BuildingRack && b.Load > 0 {
 			b.Ready += b.Load
+			if o := d.players[b.Owner]; o != nil {
+				for i := 0; i < b.Load; i++ {
+					b.Ready += d.extra(o.mod(ModDoubleRation))
+				}
+			}
 			b.Load = 0
 		}
 	}

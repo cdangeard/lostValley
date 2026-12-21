@@ -1,3 +1,5 @@
+import { TALENT_MAPS } from './talentIcons';
+
 /**
  * Little pixel-art icons for the HUD, drawn from text maps so they need no
  * extra image file. Crops and villagers reuse the frames of entities.png.
@@ -41,6 +43,7 @@ const PALETTE: Record<string, string> = {
 };
 
 const MAPS: Record<string, string[]> = {
+  ...TALENT_MAPS,
   houe: [
     '.......kkkk.',
     '......kMMmk.',

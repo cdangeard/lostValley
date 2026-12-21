@@ -521,7 +521,7 @@ func (c *Content) checkCooking() error {
 			}
 		}
 		for k := range dish.Bonus {
-			if !knownMods[k] || k == ModGreenThumb || k == ModPackLeader {
+			if !knownMods[k] || keystoneMods[k] {
 				return fmt.Errorf("cuisine: dish %q has unknown bonus %q", id, k)
 			}
 		}
