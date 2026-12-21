@@ -11,7 +11,7 @@ const ICON: Record<string, number> = { coeur: 18, petit: 12, notable: 17, angula
 const VIEW = 960; // units of the viewBox, a square around the centre
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3.5;
-const WHOLE = 0.57; // zoom that shows the whole tree
+const WHOLE = 0.54; // zoom that shows the whole tree
 const FAR = 0.8; // under this zoom only the big shapes are drawn
 const NEAR = 1.4; // over this one, icons are drawn with crisp pixels
 
@@ -147,7 +147,7 @@ export class ConstellationPanel {
       ['+', 'Zoomer', () => this.zoomBy(1.25)],
       ['−', 'Dézoomer', () => this.zoomBy(0.8)],
       ['⌂', 'Revenir au cœur', () => this.lookAt({ x: 0, y: 0 }, 1)],
-      ['⛶', "Voir tout l'arbre", () => this.lookAt({ x: 0, y: 0 }, WHOLE)],
+      ['⛶', "Voir tout l'arbre", () => this.lookAtAll()],
       ['×', 'Fermer (T ou Échap)', () => this.onClose()],
     ] as const) {
       const b = document.createElement('button');
@@ -327,6 +327,11 @@ export class ConstellationPanel {
     this.zoom = zoom;
     this.pan = { x: -at.x * zoom, y: -at.y * zoom };
     this.applyView();
+  }
+
+  /** Shows the whole tree, clear of the top of the screen and, when there is room, of the column on the left. */
+  private lookAtAll(): void {
+    this.lookAt({ x: this.svg.clientWidth > 900 ? -110 : 0, y: -45 }, WHOLE);
   }
 
   /** Zoom by factor around a point in viewBox units (the centre by default). */
