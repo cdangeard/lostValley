@@ -227,7 +227,7 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
 | `server/internal/game` | Boucle d'une instance de domaine, diffusion des événements, sauvegardes |
 | `server/internal/transport` | Connexions WebSocket, poignée de main `hello` |
 | `server/internal/protocol` | Messages JSON (miroir TypeScript dans `client/src/net/protocol.ts`) |
-| `server/cmd/genassets` | Génère l'art provisoire et la première carte |
+| `server/cmd/genassets` | Génère l'art provisoire et la carte de la vallée |
 | `client/` | Client Phaser 3 + TypeScript (Vite) ; HUD en HTML/CSS par-dessus le canvas |
 | `assets/` | Cartes Tiled, images et données de jeu, lues **à la fois** par Phaser et par Go |
 
@@ -237,6 +237,14 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
   `ack` avant l'action suivante. Il n'affiche que ce que le serveur confirme.
 - **Le temps passe hors ligne.** L'horloge de la vallée avance même sans joueur (plus lentement),
   et les ressources repoussent selon l'heure réelle (arbre 3 min, rocher 5 min, herbes 90 s).
+- **Une vallée qu'on reconnaît de loin.** La carte (128 × 112 cases) est dessinée par
+  `server/cmd/genassets/valley.go` d'après les légendes du jeu : le Grand Orme couché, tronc creux
+  qui enjambe la rivière et mène à Orme-Creux, la cité en anneaux autour de sa souche ; la Spirale
+  des Fées ; le Lac du Croissant ; le Dragon Endormi ; l'Étang des Saules et ses pontons ; le Verger
+  Oublié ; le Bois des Brumes. Les chemins forment des boucles. Les repères `lieu` (propriété `nom`)
+  donnent le nom annoncé au joueur qui y entre. Le coin de la ferme (27 × 32 cases) ne change
+  jamais, pour garder les parties sauvegardées ; hors de la ferme, un bâtiment sauvegardé qui n'a
+  plus sa place est rendu en matériaux dans le coffre.
 - **Une carte, deux lecteurs.** La carte est un export JSON de [Tiled](https://www.mapeditor.org/).
   Calques attendus : `sol` (tuiles, propriétés booléennes `bloquant`, `cultivable`, `eau` et
   `lisiere`, d'où viennent les créatures), `ressources` (objets de type `arbre`, `rocher` ou

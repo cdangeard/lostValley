@@ -247,7 +247,7 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 				}
 				// Under a bridge or a cliff the water is in shade.
 				for k := 1; k <= 5; k++ {
-					if u := at(px, py-k); u == tBridge || u == tCliff {
+					if u := at(px, py-k); u == tBridge || u == tCliff || u == tBark {
 						c, a = hex("#0e2238"), 0.5-0.08*float64(k)
 						break
 					}
@@ -341,6 +341,8 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 				if top <= 1 && hashF(px, py, 16) < 0.5 {
 					c = rampHill[2]
 				}
+			case tBark, tHollow:
+				c = elmColor(t, fx, fy, clump, r, px, py)
 			default:
 				tc := terrain.At(t*tile+px%tile, py%tile)
 				r8, g8, b8, _ := tc.RGBA()
@@ -351,12 +353,12 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 			}
 			// Relief at the borders: grass overhangs paths and sand, cliffs
 			// and walls throw a shadow on what lies below them.
-			if !grassy(t) && t != tCliff && t != tForestFloor && t != tDeepForest && t != tMistForest && !rigid(t) && grassy(at(px, py-1)) {
+			if !grassy(t) && t != tCliff && t != tForestFloor && t != tDeepForest && t != tMistForest && t != tBark && !rigid(t) && grassy(at(px, py-1)) {
 				c = mul(c, 0.8)
 			}
-			if t != tCliff && t != tRuinWall {
+			if t != tCliff && t != tRuinWall && t != tBark {
 				for k := 1; k <= 5; k++ {
-					if u := at(px, py-k); u == tCliff || u == tRuinWall {
+					if u := at(px, py-k); u == tCliff || u == tRuinWall || u == tBark {
 						c = mul(c, 0.62+0.07*float64(k))
 						break
 					}
@@ -393,33 +395,6 @@ func drawGround(m tiledMap, terrain image.Image) (*image.NRGBA, *image.NRGBA) {
 		}
 	}
 	return img, mask
-}
-
-// riverLine is a polyline marker along the river's middle, from the north
-// edge to the south one, for things that float down it.
-func riverLine(id int) tiledObject {
-	var pts []tiledPt
-	lastX := -1.0
-	for y := 0; y < fullH; y++ {
-		sum, n := 0, 0
-		for x := 0; x < fullW; x++ {
-			if riverTiles[[2]int{x, y}] {
-				sum += x
-				n++
-			}
-		}
-		if n == 0 {
-			continue // the pond: the line goes straight across
-		}
-		cx := (float64(sum)/float64(n) + 0.5) * tile
-		if y%2 == 0 || y == fullH-1 || math.Abs(cx-lastX) > 1 {
-			pts = append(pts, tiledPt{X: cx, Y: (float64(y) + 0.5) * tile})
-			lastX = cx
-		}
-	}
-	pts[0].Y = 0
-	pts[len(pts)-1].Y = fullH * tile
-	return tiledObject{ID: id, Name: "riviere", Type: "riviere", Visible: true, Polyline: pts}
 }
 
 // ---------- water ----------

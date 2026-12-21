@@ -324,7 +324,7 @@ func (d *Domain) terrainOK(c *Creature, t Point, ignoreFences bool) bool {
 	return true
 }
 
-// pathNodes bounds one search: the valley is 96×64, a detour around the
+// pathNodes bounds one search: the valley is 128×112, a detour around the
 // pond fits well within.
 const pathNodes = 3000
 

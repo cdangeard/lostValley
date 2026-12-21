@@ -1,6 +1,7 @@
 package world
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -179,6 +180,9 @@ func (d *Domain) Restore(s *Snapshot) {
 	d.lastTick = s.SavedAt
 	d.clockStep = d.halfHour()
 
+	if ds.Claim != "" && len(ds.Claim) != len(d.claim) {
+		d.makeRoom(ds) // saved on an earlier map
+	}
 	d.plots = map[Point]*Plot{}
 	for _, ps := range ds.Plots {
 		at := Point{ps.X, ps.Y}
@@ -214,6 +218,11 @@ func (d *Domain) Restore(s *Snapshot) {
 		}
 		if fits {
 			d.addBuilding(b)
+			continue
+		}
+		// The ground it stood on is gone: its materials go to the chest.
+		for item, n := range def.Cost {
+			d.chest[item] += n
 		}
 	}
 	// Creatures are not saved; drop any spawned where something now stands.
@@ -269,6 +278,27 @@ func (d *Domain) Restore(s *Snapshot) {
 	d.restoreVillagers(ds.Villagers)
 }
 
+// makeRoom clears the map's plants from under saved plots and buildings: what
+// players made on an earlier map comes before what the new one grows there.
+func (d *Domain) makeRoom(ds DomainState) {
+	clear := func(t Point) {
+		if r := d.resAt[t]; r != nil {
+			d.removeNode(r)
+		}
+	}
+	for _, p := range ds.Plots {
+		clear(Point{p.X, p.Y})
+	}
+	for _, bs := range ds.Buildings {
+		if def, ok := d.content.Buildings[bs.Kind]; ok {
+			b := &Building{At: Point{bs.X, bs.Y}, W: def.W, H: def.H}
+			for _, t := range b.tiles() {
+				clear(t)
+			}
+		}
+	}
+}
+
 func (d *Domain) restoreResources(saved []ResourceState, savedAt time.Time) {
 	for _, rs := range saved {
 		def := d.content.Nature[rs.Kind]
@@ -284,6 +314,9 @@ func (d *Domain) restoreResources(saved []ResourceState, savedAt time.Time) {
 		if rs.ID >= FirstWildID {
 			if rs.Removed || d.resAt[at] != nil || d.plots[at] != nil || !d.Map.InBounds(at) || d.Map.Blocked(at) {
 				continue
+			}
+			if b := d.Map.Biome(at); b != "" && !slices.Contains(def.Biomes, b) {
+				continue // the map was redrawn: no oak in the middle of a new road
 			}
 			r = d.newNode(rs.ID, rs.Kind, at, stage)
 			d.addNode(r)

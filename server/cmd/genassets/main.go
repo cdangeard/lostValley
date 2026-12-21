@@ -47,6 +47,9 @@ const (
 	tRoots
 	// The Bois des Brumes.
 	tMistForest
+	// The Grand Orme, the fallen elm: its bark, and the wood inside.
+	tBark
+	tHollow
 	terrainCount
 )
 
@@ -276,6 +279,7 @@ func drawTerrain(rng *rand.Rand) image.Image {
 	drawWildTerrain(c)
 	drawRoots(c)
 	drawMistTerrain(c)
+	drawElmTerrain(c)
 	return c.img
 }
 
@@ -842,8 +846,8 @@ type tiledMap struct {
 	Tilesets     []tiledTileset `json:"tilesets"`
 }
 
-// The first valley, 48 × 32, stays in the top-left corner of the wider one
-// (see world.go) so that saved farms keep their place.
+// The first valley, 48 × 32. The land west of its river stays in the top-left
+// corner of the valley (see valley.go) so that saved farms keep their place.
 const (
 	mapW = 48
 	mapH = 32
@@ -860,7 +864,7 @@ const (
 )
 
 func buildMap(rng *rand.Rand) tiledMap {
-	return mistWood(widen(firstValley(rng)))
+	return shapeValley(firstValley(rng))
 }
 
 // firstValley builds the valley of the first phases. Its random draws must
