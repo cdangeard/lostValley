@@ -27,6 +27,7 @@ import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
 import { F_STELE, TREE_FOOT, natureFrame, nodeBlocks, shadowSize, treeFrame } from '../nature';
 import { Scenery } from '../scenery';
+import { Places } from '../places';
 import { MistLayer, mistFromMap, mistSight } from '../mist';
 import type { Constellation } from '../talents';
 import { stepsOf, submitBelow, tamable, tamingCard, type TamingContext } from '../taming';
@@ -38,6 +39,7 @@ const LAYER_MARKERS = 'reperes';
 const MARKER_BED = 'lit';
 const MARKER_CHEST = 'coffre';
 const MARKER_STELE = 'stele';
+const MARKER_PLACE = 'lieu';
 const LANTERN = 'lanterne-des-brumes';
 
 // Frames of sprites/entities.png (see server/cmd/genassets; wild plants in nature.ts).
@@ -210,6 +212,7 @@ export class ValleyScene extends Phaser.Scene {
   private turn: TurnView = { engaged: false, ready: false, tick: 0 };
   private chestTile: [number, number] | null = null;
   private bedTile: [number, number] | null = null;
+  private places = new Places([]);
   private steles = new Set<string>(); // "x,y" of the old standing stones
   private resourceAt = new Map<string, number>(); // "x,y" → resource id
   private welcomed = false; // past the first state: new resources are seedlings coming up
@@ -267,6 +270,17 @@ export class ValleyScene extends Phaser.Scene {
       this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', F_STELE).setDepth(ty * TILE + TILE / 2);
       this.scenery.shadow(tx * TILE + TILE / 2 + 2, ty * TILE + TILE - 2, 14, 5);
     }
+    this.places = new Places(
+      markers
+        .filter((m) => m.name === MARKER_PLACE)
+        .map((m) => ({
+          name: String((m.properties as { name: string; value: unknown }[] | undefined)?.find((p) => p.name === 'nom')?.value ?? ''),
+          x: (m.x ?? 0) / TILE,
+          y: (m.y ?? 0) / TILE,
+          w: (m.width ?? 0) / TILE,
+          h: (m.height ?? 0) / TILE,
+        })),
+    );
     this.claimLayer = this.add.graphics().setDepth(0.6).setVisible(false);
     this.ghost = this.add.graphics().setDepth(1e6 + 1);
 
@@ -1616,6 +1630,10 @@ export class ValleyScene extends Phaser.Scene {
       g.setAlpha(Math.min(1, 0.15 + dark * 1.1 + pulse * 0.15));
     }
     const me = this.players.get(this.me)?.sprite;
+    if (me) {
+      const place = this.places.enter(Math.floor(me.x / TILE), Math.floor(me.y / TILE), time);
+      if (place) this.hud.say(place, 3000);
+    }
     if (!this.mist || !me) return;
     const r = mistSight(this.content, this.meal);
     if (this.mist.field.explore(Math.floor(me.x / TILE), Math.floor(me.y / TILE), r)) this.mist.invalidate();
