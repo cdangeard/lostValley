@@ -3,7 +3,6 @@ import { ActionPacer, STEP_MS, type Action } from '../ActionPacer';
 import { LocalClock, cropStage, darkness } from '../clock';
 import { ConstellationPanel } from '../constellationPanel';
 import type { Content } from '../content';
-import { BUILDING_FRAMES } from '../buildingFrames';
 import { DISMANTLE, Hud } from '../hud';
 import { Menu, type Page } from '../menu';
 import { VillagePanel } from '../villagePanel';
@@ -27,7 +26,26 @@ import { BUFFER_MS, DirInput } from '../input';
 import { findPath, dirTo } from '../path';
 import { footprint, footprintTiles } from '../placement';
 import { describe as describeTarget, type Hint, type TileInfo, type Tone } from '../target';
-import { F_STELE, TREE_FOOT, natureFrame, nodeBlocks, shadowSize, treeFrame } from '../nature';
+import { F_STELE, nodeBlocks, shadowSize, sways, thingFrame, treeFrame } from '../nature';
+import {
+  BEASTS,
+  FLIERS,
+  HOUSES,
+  HOUSE_FRAMES,
+  PEOPLE,
+  THINGS,
+  TOOLS,
+  TOOL_FRAMES,
+  TREES,
+  beastFrame,
+  isWorking,
+  personFrame,
+  seasonRow,
+  treeSheetFrame,
+  windPhase,
+} from '../art';
+import { Life, type Bits } from '../life';
+import { Sky, ambient, type Light } from '../sky';
 import { Scenery } from '../scenery';
 import { Places } from '../places';
 import { MistLayer, mistFromMap, mistSight } from '../mist';
@@ -44,8 +62,7 @@ const MARKER_STELE = 'stele';
 const MARKER_PLACE = 'lieu';
 const LANTERN = 'lanterne-des-brumes';
 
-// Frames of sprites/entities.png (see server/cmd/genassets; wild plants in nature.ts).
-const PLAYER_FRAMES: Record<Dir, number> = { down: 6, left: 7, right: 8, up: 9 };
+// Frames of sprites/things.png (see art.ts; wild plants in nature.ts).
 const F_BED = 10;
 const F_SOIL_DRY = 11;
 const F_SOIL_WET = 12;
@@ -65,17 +82,18 @@ const RIPE_FRAMES: Record<string, number> = {
 };
 const F_WITHERED = 22;
 const F_WEEDS = 23;
-const CREATURE_FRAMES: Record<string, [up: number, burrowed: number]> = {
-  'rongeur-racine': [24, 25],
-  'corbeau-voleur': [26, 26],
-  ronceau: [27, 27],
-  'scarabee-galet': [28, 28],
-  'chevre-lichen': [39, 39],
-  'loup-ronce': [40, 41], // second frame: lying down, subdued
-  'hibou-lanterne': [42, 42],
-};
 const F_CHEST = 38;
-const VILLAGER_FRAMES: Record<string, number> = { bram: 49, ysolde: 50, pimprenelle: 51 };
+/** Buildings on one tile; the wide ones are HOUSE_FRAMES. */
+const BUILDING_FRAMES: Record<string, number> = {
+  puits: 33,
+  epouvantail: 36,
+  cloture: 37,
+  taniere: 47,
+  nichoir: 48,
+  marmite: 57,
+};
+/** What flies off a thing when it is struck or picked. */
+const NODE_BITS: Record<string, Bits> = { arbre: 'wood', sapin: 'wood', rocher: 'stone' };
 
 const DIR_STEP: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const DIR_NAMES = ['up', 'down', 'left', 'right'] as const;
@@ -91,6 +109,7 @@ const TONE_COLORS: Record<Tone, [color: number, alpha: number]> = {
   home: [0x9fd0f0, 0.95],
   blocked: [0xd9a08a, 0.7],
 };
+const LABEL_UP = 23; // names float this far above the middle of the tile
 const LABEL_FONT = '"Jersey 10", system-ui, sans-serif';
 
 /** A walk the player asked for with a click: steps, then turn to face the target, then maybe act. */
@@ -224,7 +243,12 @@ export class ValleyScene extends Phaser.Scene {
   private pending: { x: number; y: number } | null = null; // the step shown before the server confirms
   private hint: Hint = { verb: '', tone: 'none' };
   private hurt = false; // below full health: food in hand gets eaten
-  private night!: Phaser.GameObjects.Rectangle;
+  private sky!: Sky;
+  private life!: Life;
+  private dark = 0; // how far the night has fallen, 0 to about 0.75
+  private season = 0; // row of trees.png
+  private bent = 0; // when the wind last moved the plants
+  private worked = -Infinity; // when the player last swung a tool
   private rain!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'use' | 'wait', Phaser.Input.Keyboard.Key[]>;
 
@@ -251,14 +275,14 @@ export class ValleyScene extends Phaser.Scene {
       const ty = Math.floor((o.y ?? 0) / TILE);
       if (name === MARKER_BED) this.bedTile = [tx, ty];
       else this.chestTile = [tx, ty];
-      this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', frame).setDepth(ty * TILE + TILE / 2 + 0.1);
+      this.thing(tx, ty, frame).setDepth(ty * TILE + TILE / 2 + 0.1);
       this.scenery.shadow(tx * TILE + TILE / 2 + 1, ty * TILE + TILE - 2, 16, 5);
     }
     for (const o of markers.filter((m) => m.name === MARKER_STELE)) {
       const tx = Math.floor((o.x ?? 0) / TILE);
       const ty = Math.floor((o.y ?? 0) / TILE);
       this.steles.add(`${tx},${ty}`);
-      this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'entities', F_STELE).setDepth(ty * TILE + TILE / 2);
+      this.thing(tx, ty, F_STELE).setDepth(ty * TILE + TILE / 2);
       this.scenery.shadow(tx * TILE + TILE / 2 + 2, ty * TILE + TILE - 2, 14, 5);
     }
     this.places = new Places(
@@ -281,12 +305,8 @@ export class ValleyScene extends Phaser.Scene {
 
     this.target = this.add.graphics().setDepth(1e6);
 
-    // Night: one dark veil over the whole map, thicker as the hours pass.
-    this.night = this.add
-      .rectangle(0, 0, map.widthInPixels, map.heightInPixels, 0x0b1640)
-      .setOrigin(0, 0)
-      .setDepth(2e6)
-      .setAlpha(0);
+    this.sky = new Sky(this);
+    this.life = new Life(this);
 
     const g = this.add.graphics();
     g.fillStyle(0xb9d4f0, 0.8).fillRect(0, 0, 1, 4);
@@ -489,7 +509,8 @@ export class ValleyScene extends Phaser.Scene {
     this.updateTarget(time);
     this.updateTamingCard();
     this.updateGhost();
-    this.updateSky();
+    this.animate(time);
+    this.updateSky(time, delta);
     this.updateMist(time, delta);
     this.updateGlows();
   }
@@ -571,7 +592,6 @@ export class ValleyScene extends Phaser.Scene {
     const me = this.players.get(this.me);
     if (!me) return;
     this.localFacing = dir;
-    me.sprite.setFrame(PLAYER_FRAMES[dir]);
   }
 
   /** Start the step on screen right away when the way looks free; the server confirms or undoes it. */
@@ -594,9 +614,7 @@ export class ValleyScene extends Phaser.Scene {
     this.tweens.killTweensOf([p.sprite, p.label]);
     p.sprite.setScale(1);
     this.tweens.add({ targets: p.sprite, x, y, duration: STEP_MS, ease: 'Linear' });
-    this.tweens.add({ targets: p.label, x, y: y - 11, duration: STEP_MS, ease: 'Linear' });
-    // A little hop on each step.
-    this.tweens.add({ targets: p.sprite, scaleY: 0.92, duration: STEP_MS / 2, yoyo: true, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: p.label, x, y: y - LABEL_UP, duration: STEP_MS, ease: 'Linear' });
     p.sprite.setDepth(y + 0.5);
   }
 
@@ -700,18 +718,99 @@ export class ValleyScene extends Phaser.Scene {
 
   // ---------- feedback ----------
 
-  /** A tool swing: a squash of the player and a burst on the target tile. */
+  /** A tool swing: the arms, the tool in hand, and a ring on the target tile. */
   private swing(): void {
     const me = this.players.get(this.me);
     const facing = this.facing();
     if (!me || !facing) return;
-    this.tweens.add({ targets: me.sprite, scaleX: 1.12, scaleY: 0.86, duration: 70, yoyo: true, ease: 'Quad.easeOut' });
+    this.worked = this.time.now;
+    this.swingTool(me.sprite, facing);
     const base = this.pending ?? me.view;
     const tx = (base.x + DIR_STEP[facing][0]) * TILE + TILE / 2;
     const ty = (base.y + DIR_STEP[facing][1]) * TILE + TILE / 2;
     const [color] = TONE_COLORS[this.hint.tone];
     const ring = this.add.rectangle(tx, ty, 6, 6).setStrokeStyle(1, color, 1).setDepth(1e6 + 2);
     this.tweens.add({ targets: ring, width: TILE + 2, height: TILE + 2, alpha: 0, duration: 260, ease: 'Cubic.Out', onComplete: () => ring.destroy() });
+  }
+
+  /** The tool in hand comes down in an arc on the side the player faces. */
+  private swingTool(sprite: Phaser.GameObjects.Sprite, facing: Dir): void {
+    const frame = TOOL_FRAMES[this.selected];
+    if (frame === undefined) return;
+    const left = facing === 'left';
+    const pour = this.selected === 'arrosoir';
+    // Angles of the drawn tool, which points up and to the right.
+    const [from, to] = pour ? [-10, 35] : facing === 'up' ? [-100, 0] : facing === 'down' ? [20, 130] : [-75, 70];
+    const dx = { up: 3, down: 3, left: -4, right: 4 }[facing];
+    const dy = { up: -8, down: -1, left: -4, right: -4 }[facing];
+    const tool = this.add
+      .image(sprite.x + dx, sprite.y + dy, 'tools', frame)
+      .setOrigin(left ? 1 - TOOLS.originX : TOOLS.originX, TOOLS.originY)
+      .setFlipX(left)
+      .setDepth(sprite.depth + (facing === 'up' ? -0.05 : 0.05))
+      .setAngle(left ? -from : from);
+    this.tweens.add({ targets: tool, angle: left ? -to : to, duration: 170, ease: 'Quad.In' });
+    this.time.delayedCall(250, () => tool.destroy());
+  }
+
+  /** A picture of things.png standing on a tile. */
+  private thing(tx: number, ty: number, frame: number): Phaser.GameObjects.Image {
+    return this.add.image(tx * TILE + TILE / 2, ty * TILE + TILE / 2, 'things', frame).setOrigin(0.5, THINGS.originY);
+  }
+
+  /** Give a walker its shadow, gone when it is. */
+  private grounded(sprite: Phaser.GameObjects.Sprite, w: number): void {
+    const shadow = this.scenery.shadow(sprite.x, sprite.y + 6, w, w * 0.4);
+    sprite.setData({ shadow, px: sprite.x, py: sprite.y, moved: -Infinity });
+    sprite.once(Phaser.GameObjects.Events.DESTROY, () => shadow.destroy());
+  }
+
+  /** Whether a walker is on the move, from where it was drawn last frame. */
+  private walking(sprite: Phaser.GameObjects.Sprite, time: number): boolean {
+    if (Math.abs(sprite.x - sprite.getData('px')) + Math.abs(sprite.y - sprite.getData('py')) > 0.05) sprite.setData('moved', time);
+    sprite.setData('px', sprite.x).setData('py', sprite.y);
+    (sprite.getData('shadow') as Phaser.GameObjects.Image).setPosition(sprite.x, sprite.y + 6).setVisible(sprite.visible);
+    return time - (sprite.getData('moved') as number) < 90;
+  }
+
+  /** Every walker's frame for this instant, and the plants in the wind. */
+  private animate(time: number): void {
+    for (const p of this.players.values()) {
+      const mine = p.view.id === this.me;
+      const walk = this.walking(p.sprite, time);
+      const work = mine && isWorking(time - this.worked) && !walk;
+      const dir = (mine ? this.facing() : undefined) ?? p.view.facing;
+      const { frame, flip } = personFrame('joueur', dir, work ? 'work' : walk ? 'walk' : 'idle', work ? time - this.worked : time);
+      p.sprite.setFrame(frame).setFlipX(flip);
+    }
+    for (const v of this.villagers.values()) {
+      const { frame, flip } = personFrame(v.view.id, v.view.facing, this.walking(v.sprite, time) ? 'walk' : 'idle', time + v.view.id.length * 170);
+      v.sprite.setFrame(frame).setFlipX(flip);
+    }
+    for (const c of this.creatures.values()) {
+      const walk = this.walking(c.sprite, time);
+      const still = c.view.burrowed || c.view.submissive || c.view.resting;
+      c.sprite.setFrame(beastFrame(c.view.kind, walk ? 'walk' : 'idle', !!still, time + c.view.id * 137));
+    }
+    if (time - this.bent < 110) return;
+    this.bent = time;
+    const view = this.cameras.main.worldView;
+    for (const { view: n, sprite } of this.resources.values()) {
+      if (sprite.x < view.x - 40 || sprite.x > view.right + 40 || sprite.y < view.y - 20 || sprite.y > view.bottom + 80) continue;
+      this.bend(n, sprite, time);
+    }
+    for (const p of this.plots.values()) {
+      const frame = this.plantFrame(p.view);
+      if (frame !== null) p.plant.setFrame(frame + THINGS.page * windPhase(p.plant.x, p.plant.y, time));
+    }
+  }
+
+  /** Draw a node as the season and the wind have it. */
+  private bend(n: ResourceView, sprite: Phaser.GameObjects.Sprite, time: number): void {
+    const phase = sways(n) ? windPhase(sprite.x, sprite.y, time) : 0;
+    const big = treeFrame(n);
+    if (big !== undefined) sprite.setFrame(treeSheetFrame(big, this.season, phase));
+    else sprite.setFrame((thingFrame(n) ?? 0) + THINGS.page * phase);
   }
 
   /** A puff of dust behind a step. */
@@ -1043,7 +1142,10 @@ export class ValleyScene extends Phaser.Scene {
       p.label.destroy();
     });
     this.players.clear();
-    this.resources.forEach((r) => r.sprite.destroy());
+    this.resources.forEach((r) => {
+      r.sprite.destroy();
+      r.shadow?.destroy();
+    });
     this.resources.clear();
     this.lanterns.forEach((g) => g.destroy());
     this.lanterns.clear();
@@ -1164,10 +1266,11 @@ export class ValleyScene extends Phaser.Scene {
     const name = this.content.villageois?.[view.id]?.nom ?? view.id;
     let v = this.villagers.get(view.id);
     if (!v) {
-      const sprite = this.add.sprite(x, y, 'entities', VILLAGER_FRAMES[view.id] ?? PLAYER_FRAMES.down).setAlpha(0);
+      const sprite = this.add.sprite(x, y, 'people').setOrigin(0.5, PEOPLE.originY).setAlpha(0);
+      this.grounded(sprite, 15);
       this.tweens.add({ targets: sprite, alpha: 1, duration: 500 });
       const label = this.add
-        .text(x, y - 11, name, {
+        .text(x, y - LABEL_UP, name, {
           fontFamily: LABEL_FONT,
           fontSize: '8px',
           color: '#f6c6d0',
@@ -1184,30 +1287,30 @@ export class ValleyScene extends Phaser.Scene {
       const far = Math.abs(view.x - v.view.x) + Math.abs(view.y - v.view.y) > 1;
       if (far) {
         v.sprite.setPosition(x, y);
-        v.label.setPosition(x, y - 11);
+        v.label.setPosition(x, y - LABEL_UP);
       } else {
         this.tweens.add({ targets: v.sprite, x, y, duration: STEP_MS * 3, ease: 'Sine.easeInOut' });
-        this.tweens.add({ targets: v.label, x, y: y - 11, duration: STEP_MS * 3, ease: 'Sine.easeInOut' });
+        this.tweens.add({ targets: v.label, x, y: y - LABEL_UP, duration: STEP_MS * 3, ease: 'Sine.easeInOut' });
       }
     }
     v.view = view;
     v.label.setText(view.spouse ? `${name} ♥` : name);
-    v.sprite.setFlipX(view.facing === 'left').setDepth(y + 0.45);
+    v.sprite.setDepth(y + 0.45);
   }
 
   // ---------- creatures ----------
 
   private upsertCreature(view: CreatureView): void {
-    const frames = CREATURE_FRAMES[view.kind] ?? [24, 24];
     const x = view.x * TILE + TILE / 2;
     const y = view.y * TILE + TILE / 2;
     let c = this.creatures.get(view.id);
     if (!c) {
-      const sprite = this.add.sprite(x, y, 'entities', frames[0]).setAlpha(0);
+      const sprite = this.add.sprite(x, y, 'beasts').setOrigin(0.5, BEASTS.originY).setAlpha(0);
+      this.grounded(sprite, FLIERS.has(view.kind) ? 12 : 20);
       this.tweens.add({ targets: sprite, alpha: 1, duration: 300 });
-      const tag = this.add.image(x, y - 9, 'heart').setOrigin(0.5, 1).setDepth(3e6).setVisible(false);
+      const tag = this.add.image(x, y - 20, 'heart').setOrigin(0.5, 1).setDepth(3e6).setVisible(false);
       const alert = this.add
-        .text(x, y - 9, '', { fontFamily: LABEL_FONT, fontSize: '12px', color: '#ffd23f', stroke: '#2a1a0e', strokeThickness: 3, resolution: 4 })
+        .text(x, y - 20, '', { fontFamily: LABEL_FONT, fontSize: '12px', color: '#ffd23f', stroke: '#2a1a0e', strokeThickness: 3, resolution: 4 })
         .setOrigin(0.5, 1)
         .setDepth(3e6 + 1);
       c = { view, sprite, bar: this.add.graphics().setDepth(3e6), warn: [], tag, alert };
@@ -1225,20 +1328,20 @@ export class ValleyScene extends Phaser.Scene {
     c.view = view;
     this.showAlert(c, was);
     c.sprite
-      .setFrame(view.burrowed || view.submissive ? frames[1] : frames[0])
-      .setFlipX(view.facing === 'left')
       .setDepth(y + 0.4)
       .setAlpha(view.resting ? 0.6 : 1)
       .setTint(view.stunned ? 0xb0b0ff : view.submissive ? 0xd8d0b0 : 0xffffff);
+    // Drawn from the side: going up or down keeps the last side it faced.
+    if (view.facing === 'left' || view.facing === 'right') c.sprite.setFlipX(view.facing === 'left');
     // Health bar once hurt, and the trust gauge of a wild creature being won over.
     c.bar.clear();
     const w = 12;
     // A creature that must give in first shows its health, with a notch where it does.
     const below = view.owner || view.submissive ? 0 : submitBelow(view, this.content);
     if (view.hp < view.maxHp || below > 0) {
-      c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(x - w / 2, y - 10, w, 2);
-      c.bar.fillStyle(view.owner ? 0x8cc063 : 0xd2564a, 1).fillRect(x - w / 2, y - 10, (w * view.hp) / view.maxHp, 2);
-      if (below > 0) c.bar.fillStyle(0xfff4d6, 1).fillRect(x - w / 2 + Math.round((w * below) / view.maxHp), y - 11, 1, 4);
+      c.bar.fillStyle(0x1d1d1d, 0.8).fillRect(x - w / 2, y - 21, w, 2);
+      c.bar.fillStyle(view.owner ? 0x8cc063 : 0xd2564a, 1).fillRect(x - w / 2, y - 21, (w * view.hp) / view.maxHp, 2);
+      if (below > 0) c.bar.fillStyle(0xfff4d6, 1).fillRect(x - w / 2 + Math.round((w * below) / view.maxHp), y - 22, 1, 4);
     }
     // A wild creature that can be won over shows its taming steps as pips, with a little heart.
     const steps = view.owner ? 0 : stepsOf(view.kind, this.content).length;
@@ -1437,16 +1540,11 @@ export class ValleyScene extends Phaser.Scene {
   // ---------- buildings ----------
 
   private upsertBuilding(view: BuildingView): void {
-    const frames = BUILDING_FRAMES[view.kind] ?? [];
     let b = this.buildings.get(view.id);
     if (!b) {
-      const parts = footprintTiles(view.x, view.y, view.w, view.h).map(([tx, ty], i) => {
-        const px = tx * TILE + TILE / 2;
-        const py = ty * TILE + TILE / 2;
-        return this.add.image(px, py, 'entities', frames[i] ?? frames[0] ?? 0).setDepth(py);
-      });
+      const parts = this.raise(view);
       const label = this.add
-        .text((view.x + view.w / 2) * TILE, view.y * TILE - 1, '', {
+        .text((view.x + view.w / 2) * TILE, view.y * TILE - 15, '', {
           fontFamily: LABEL_FONT,
           fontSize: '8px',
           color: '#f3ead2',
@@ -1459,6 +1557,7 @@ export class ValleyScene extends Phaser.Scene {
       b = { view, parts, label };
       this.buildings.set(view.id, b);
       parts.forEach((p) => p.setScale(0.6));
+      this.life.burst('dust', (view.x + view.w / 2) * TILE, (view.y + view.h) * TILE - 4, 8);
       this.tweens.add({ targets: parts, scale: 1, duration: 220, ease: 'Back.Out' });
     } else if ((view.hp ?? 0) < (b.view.hp ?? 0)) {
       b.parts.forEach((p) => p.setTint(0xff9a8a));
@@ -1478,10 +1577,27 @@ export class ValleyScene extends Phaser.Scene {
     );
   }
 
+  /** The pictures of a building: one, or a back and a front with room between for its animals. */
+  private raise(view: BuildingView): Phaser.GameObjects.Image[] {
+    const cx = (view.x + view.w / 2) * TILE;
+    const footY = (view.y + view.h) * TILE;
+    const depth = footY - TILE / 2;
+    const house = HOUSE_FRAMES[view.kind];
+    if (house) {
+      const piece = (frame: number, d: number) =>
+        this.add.image(view.x * TILE, footY, 'buildings', frame).setOrigin(HOUSES.originX, HOUSES.originY).setDepth(d);
+      if (view.kind === 'atelier') this.life.smoke(`b${view.id}`, cx + 9, footY - 47, depth + 1, 0xd2dff0);
+      return house.front === undefined ? [piece(house.main, depth)] : [piece(house.main, 0.7), piece(house.front, depth + 0.6)];
+    }
+    if (view.kind === 'marmite') this.life.smoke(`b${view.id}`, cx, footY - 17, depth + 1, 0xffffff);
+    return [this.thing(view.x, view.y, BUILDING_FRAMES[view.kind] ?? 0).setDepth(depth)];
+  }
+
   private removeBuilding(id: number): void {
     const b = this.buildings.get(id);
     if (!b) return;
     this.buildings.delete(id);
+    this.life.stopSmoke(`b${id}`);
     b.label.destroy();
     this.tweens.add({ targets: b.parts, alpha: 0, duration: 200, onComplete: () => b.parts.forEach((p) => p.destroy()) });
   }
@@ -1491,9 +1607,10 @@ export class ValleyScene extends Phaser.Scene {
     const y = view.y * TILE + TILE / 2;
     let p = this.players.get(view.id);
     if (!p) {
-      const sprite = this.add.sprite(x, y, 'entities', PLAYER_FRAMES[view.facing]);
+      const sprite = this.add.sprite(x, y, 'people').setOrigin(0.5, PEOPLE.originY);
+      this.grounded(sprite, 15);
       const label = this.add
-        .text(x, y - 11, view.name, {
+        .text(x, y - LABEL_UP, view.name, {
           fontFamily: LABEL_FONT,
           fontSize: '8px',
           color: view.id === this.me ? '#f3d27a' : '#f3ead2',
@@ -1522,10 +1639,10 @@ export class ValleyScene extends Phaser.Scene {
       if (view.id === this.me) this.pending = null;
       if (dist === 1) {
         this.tweens.add({ targets: p.sprite, x, y, duration: STEP_MS, ease: 'Linear' });
-        this.tweens.add({ targets: p.label, x, y: y - 11, duration: STEP_MS, ease: 'Linear' });
+        this.tweens.add({ targets: p.label, x, y: y - LABEL_UP, duration: STEP_MS, ease: 'Linear' });
       } else {
         p.sprite.setPosition(x, y);
-        p.label.setPosition(x, y - 11);
+        p.label.setPosition(x, y - LABEL_UP);
       }
       p.view = view;
     }
@@ -1534,7 +1651,7 @@ export class ValleyScene extends Phaser.Scene {
       p.label.setVisible(!!view.sleeping); // one's own name only says one is asleep
     }
     p.label.setText(view.sleeping ? `${view.name} · zZ` : view.name);
-    p.sprite.setFrame(PLAYER_FRAMES[view.facing]).setDepth(y + 0.5).setAlpha(view.sleeping ? 0.75 : 1);
+    p.sprite.setDepth(y + 0.5).setAlpha(view.sleeping ? 0.75 : 1);
   }
 
   private removePlayer(id: string): void {
@@ -1552,13 +1669,14 @@ export class ValleyScene extends Phaser.Scene {
   }
 
   private upsertResource(view: ResourceView): void {
-    const frame = natureFrame(view);
+    const frame = thingFrame(view);
     if (frame === undefined) return;
     const key = `${view.x},${view.y}`;
     if (view.removed) {
       const gone = this.resources.get(view.id);
       if (gone) {
         this.resources.delete(view.id);
+        this.life.burst(NODE_BITS[gone.view.kind] ?? 'leaf', gone.sprite.x, view.y * TILE + 8, 9);
         this.faded.delete(gone.sprite);
         if (this.resourceAt.get(key) === view.id) this.resourceAt.delete(key);
         this.tweens.add({ targets: gone.sprite, alpha: 0, scale: 0.5, duration: 250, onComplete: () => gone.sprite.destroy() });
@@ -1572,21 +1690,25 @@ export class ValleyScene extends Phaser.Scene {
     const big = treeFrame(view);
     const y = big === undefined ? depth : view.y * TILE + TILE - 2;
     const existing = this.resources.get(view.id);
-    const sprite = existing?.sprite ?? this.add.sprite(x, y, 'entities').setDepth(depth);
+    const sprite = existing?.sprite ?? this.add.sprite(x, y, 'things').setDepth(depth);
     if (big === undefined) {
-      sprite.setTexture('entities', frame).setOrigin(0.5, 0.5);
+      sprite.setTexture('things', frame).setOrigin(0.5, THINGS.originY);
     } else {
-      sprite.setTexture('trees', big).setOrigin(TREE_FOOT.x / TREE_FOOT.w, TREE_FOOT.y / TREE_FOOT.h);
+      sprite.setTexture('trees').setOrigin(TREES.originX, TREES.originY);
     }
+    this.bend(view, sprite, this.time.now);
+    this.seasonTint(view, sprite);
     sprite.setPosition(x, y);
     if (big === undefined) this.faded.delete(sprite);
     if (existing && !view.depleted && view.hits < existing.view.hits) {
-      // A strike that did not finish it: a little shake.
+      // A strike that did not finish it: a little shake, a few bits.
+      this.life.burst(NODE_BITS[view.kind] ?? 'leaf', x, view.y * TILE + 6, 6);
       this.tweens.killTweensOf(sprite);
       sprite.x = x;
       this.tweens.add({ targets: sprite, x: x + 1.5, duration: 40, yoyo: true, repeat: 1 });
     }
     if (existing && view.depleted && !existing.view.depleted) {
+      this.life.burst(NODE_BITS[view.kind] ?? 'leaf', x, view.y * TILE + 4, 14);
       this.tweens.killTweensOf(sprite);
       sprite.setPosition(x, y).setAlpha(0.4).setScale(1);
       this.tweens.add({ targets: sprite, alpha: 1, duration: 250 });
@@ -1613,6 +1735,12 @@ export class ValleyScene extends Phaser.Scene {
     this.lanternGlow(view);
   }
 
+  /** Meadow plants yellow in autumn and frost over in winter. */
+  private seasonTint(n: ResourceView, sprite: Phaser.GameObjects.Sprite): void {
+    if (treeFrame(n) !== undefined || n.kind === LANTERN) sprite.clearTint();
+    else sprite.setTint([0xffffff, 0xffffff, n.kind === 'rocher' ? 0xffffff : 0xffd9a0, 0xd4e2ff][this.season]);
+  }
+
   /** A grown lanterne des brumes glimmers, even through the mist. */
   private lanternGlow(view: ResourceView): void {
     const lit = view.kind === LANTERN && !view.removed && !view.depleted && view.stage >= 1;
@@ -1637,7 +1765,7 @@ export class ValleyScene extends Phaser.Scene {
    * creatures it hides, and the lanterns that glimmer in it.
    */
   private updateMist(time: number, delta: number): void {
-    const dark = this.night.alpha;
+    const dark = this.dark;
     for (const g of this.lanterns.values()) {
       const pulse = 0.5 + 0.5 * Math.sin(time / 900 + (g.getData('phase') as number));
       g.setAlpha(Math.min(1, 0.15 + dark * 1.1 + pulse * 0.15));
@@ -1670,12 +1798,12 @@ export class ValleyScene extends Phaser.Scene {
       const py = me.y - 4;
       const tx = Math.floor(me.x / TILE);
       const ty = Math.floor(me.y / TILE);
-      for (let dy = 1; dy <= 4; dy++) {
+      for (let dy = 1; dy <= 5; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
           const r = this.resources.get(this.resourceAt.get(`${tx + dx},${ty + dy}`) ?? -1);
           if (!r || r.sprite.texture.key !== 'trees') continue;
           const b = r.sprite.getBounds();
-          if (px > b.left + 4 && px < b.right - 4 && py > b.top + 2 && py < b.bottom - 14) near.add(r.sprite);
+          if (px > b.left + 10 && px < b.right - 10 && py > b.top + 4 && py < b.bottom - 22) near.add(r.sprite);
         }
       }
       for (const t of this.scenery.talls) {
@@ -1718,16 +1846,24 @@ export class ValleyScene extends Phaser.Scene {
     }
     const x = view.x * TILE + TILE / 2;
     const y = view.y * TILE + TILE / 2;
+    const was = p?.view;
     if (!p) {
       p = {
         view,
-        soil: this.add.image(x, y, 'entities', F_SOIL_DRY).setDepth(0.5),
-        plant: this.add.image(x, y, 'entities', STAGE_FRAMES.seed).setDepth(y - 2),
+        soil: this.thing(view.x, view.y, F_SOIL_DRY).setDepth(0.5),
+        plant: this.thing(view.x, view.y, STAGE_FRAMES.seed).setDepth(y - 2),
       };
       this.plots.set(key, p);
     }
     const grew = (view.growth ?? 0) > (p.view.growth ?? 0);
     p.view = view;
+    if (this.welcomed) {
+      // What the player just did shows: soil turned, watered, a crop picked.
+      if (!was || (was.state === 'friche' && view.state !== 'friche')) this.life.burst('soil', x, y + 2, 9);
+      else if (view.watered && !was.watered) this.life.burst('water', x, y - 4, 10);
+      else if (was.crop && (view.growth ?? 0) < (was.growth ?? 0)) this.life.burst('gold', x, y - 2, 12);
+      else if (was.crop && !view.crop) this.life.burst('gold', x, y - 2, 12);
+    }
     p.soil.setVisible(view.state !== 'friche').setFrame(view.watered ? F_SOIL_WET : F_SOIL_DRY);
     const frame = this.plantFrame(view);
     p.plant.setVisible(frame !== null);
@@ -1755,20 +1891,53 @@ export class ValleyScene extends Phaser.Scene {
 
   // ---------- sky ----------
 
-  private updateSky(): void {
+  private updateSky(time: number, delta: number): void {
     const view = this.clock.current;
     if (!view) return;
     const minute = this.clock.minute(this.time.now);
     const rain = view.weather === 'pluie';
-    this.night.setAlpha(Math.min(0.75, darkness(minute) + (rain ? 0.12 : 0)));
+    this.dark = Math.min(0.75, darkness(minute) + (rain ? 0.12 : 0));
+    if (this.season !== seasonRow(view.season) || !this.welcomed) {
+      this.season = seasonRow(view.season);
+      this.scenery.setSeason(view.season);
+      for (const r of this.resources.values()) this.seasonTint(r.view, r.sprite);
+      this.bent = 0;
+    }
+    this.sky.update(time, ambient(minute, rain), this.dark, rain, this.shining(time));
+    this.life.update(time, delta, { season: view.season, rain, dark: this.dark });
+    const falling = rain && view.season !== 'Hiver'; // in winter it snows instead
     const cam = this.cameras.main.worldView;
     this.rain.setPosition(cam.x - 20, cam.y - 10);
     this.rain.ops.x.loadConfig({ x: { min: 0, max: cam.width + 40 } });
-    if (rain !== this.rain.emitting) {
-      if (rain) this.rain.start();
+    if (falling !== this.rain.emitting) {
+      if (falling) this.rain.start();
       else this.rain.stop();
     }
     this.hud.setClock(view, minute);
+  }
+
+  /** Everything that shines, when it is dark enough to matter. */
+  private shining(time: number): Light[] {
+    const k = Math.min(1, this.dark * 1.7);
+    if (k < 0.05) return [];
+    const flicker = 0.92 + 0.05 * Math.sin(time / 130) + 0.03 * Math.sin(time / 47);
+    const out: Light[] = [];
+    const add = (x: number, y: number, r: number, color: number, power: number) => out.push({ x, y, r, color, power: power * k });
+    const l = this.scenery.lantern;
+    if (l) add(l.x, l.y + 10, 92, 0xffc070, 0.95 * flicker);
+    for (const p of this.players.values()) add(p.sprite.x, p.sprite.y - 6, 62, 0xffdfb0, p.view.sleeping ? 0.15 : 0.55);
+    for (const v of this.villagers.values()) add(v.sprite.x, v.sprite.y - 6, 46, 0xffd0a0, 0.45);
+    for (const c of this.creatures.values()) {
+      if (c.view.kind === 'hibou-lanterne' && c.sprite.visible) add(c.sprite.x, c.sprite.y - 4, 92, 0xffd890, 0.8);
+    }
+    for (const b of this.buildings.values()) {
+      const x = (b.view.x + b.view.w / 2) * TILE;
+      const y = (b.view.y + b.view.h) * TILE;
+      if (b.view.kind === 'marmite') add(x, y - 4, 70, 0xff9a50, 0.95 * flicker);
+      if (b.view.kind === 'atelier') add(x + 7, y - 7, 60, 0xffc868, 0.9);
+    }
+    for (const g of this.lanterns.values()) add(g.x, g.y, 40, 0x60d8c8, 0.45);
+    return out;
   }
 
   /** The tile E acts on: corners in the colour of what would happen, and the hint above the hotbar. */
@@ -1836,8 +2005,8 @@ export class ValleyScene extends Phaser.Scene {
     if (!tex) return;
     const ctx = tex.getContext();
     const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(255, 214, 140, 0.55)');
-    grad.addColorStop(0.5, 'rgba(255, 190, 110, 0.18)');
+    grad.addColorStop(0, 'rgba(255, 214, 140, 0.3)');
+    grad.addColorStop(0.5, 'rgba(255, 190, 110, 0.08)');
     grad.addColorStop(1, 'rgba(255, 180, 100, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
@@ -1857,7 +2026,7 @@ export class ValleyScene extends Phaser.Scene {
   }
 
   private updateGlows(): void {
-    const dark = this.night.alpha;
+    const dark = this.dark;
     for (const c of this.creatures.values()) {
       // In the mist, creatures beyond sight are not seen at all.
       const seen = !this.hiddenByMist(c.view.x, c.view.y);
@@ -1866,8 +2035,8 @@ export class ValleyScene extends Phaser.Scene {
       c.alert.setVisible(seen);
       c.tag.setVisible(seen && !!c.view.owner);
       if (c.glow) c.glow.setPosition(c.sprite.x, c.sprite.y).setAlpha(seen ? Math.min(1, dark * 1.6) : 0);
-      if (c.tag.visible) c.tag.setPosition(c.sprite.x, c.sprite.y - (c.view.hp < c.view.maxHp ? 11 : 8));
-      if (c.alert.text) c.alert.setPosition(c.sprite.x, c.sprite.y - 10);
+      if (c.tag.visible) c.tag.setPosition(c.sprite.x, c.sprite.y - (c.view.hp < c.view.maxHp ? 22 : 19));
+      if (c.alert.text) c.alert.setPosition(c.sprite.x, c.sprite.y - 21);
     }
   }
 

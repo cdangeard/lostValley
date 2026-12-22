@@ -243,7 +243,7 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
 | `server/internal/game` | Boucle d'une instance de domaine, diffusion des événements, sauvegardes |
 | `server/internal/transport` | Connexions WebSocket, poignée de main `hello` |
 | `server/internal/protocol` | Messages JSON (miroir TypeScript dans `client/src/net/protocol.ts`) |
-| `server/cmd/genassets` | Génère l'art provisoire et la carte de la vallée |
+| `server/cmd/genassets` | Dessine tout l'art du jeu (décor, saisons, personnages, créatures) et génère la carte de la vallée |
 | `client/` | Client Phaser 3 + TypeScript (Vite) ; HUD en HTML/CSS par-dessus le canvas |
 | `assets/` | Cartes Tiled, images et données de jeu, lues **à la fois** par Phaser et par Go |
 
@@ -266,8 +266,13 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
   `lisiere`, d'où viennent les créatures), `ressources` (objets de type `arbre`, `rocher` ou
   `herbes`) et `reperes` (objets `apparition`, `lit` (la case sous le lit doit être libre),
   `coffre`, et un rectangle `domaine` : le domaine de départ).
-- **Art original.** Tout l'art actuel est provisoire et dessiné par `genassets`. Une fois la carte
-  retouchée dans Tiled, ne relance plus `genassets`, qui l'écraserait.
+- **Art original.** Tout l'art est dessiné par `genassets`, sans fichier d'image extérieur : le sol
+  (`ground.go`, une version verte, une d'automne, une d'hiver), les arbres par saison (`trees.go`), les
+  personnages et créatures animés (`people.go`, `beasts.go`), les objets, cultures et bâtiments
+  (`things.go`, `crops.go`, `houses.go`). `entities.png` ne sert plus qu'aux icônes de l'interface.
+  Le découpage des planches est décrit dans `client/src/art.ts`, la lumière dans `sky.ts`, les
+  papillons, feuilles et éclats dans `life.ts`. Une fois la carte retouchée dans Tiled, ne relance
+  plus `genassets`, qui l'écraserait.
 
 ## Tests
 

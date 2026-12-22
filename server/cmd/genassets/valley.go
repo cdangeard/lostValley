@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"math"
 	"math/rand"
 )
@@ -734,49 +733,111 @@ func drawElmTerrain(c canvas) {
 }
 
 var (
-	rampElmBark = hexes("#24180f", "#33231a", "#453022", "#58402c", "#6d5238", "#846746")
-	rampElmWood = hexes("#5d4129", "#6f5033", "#82603d", "#95714a", "#a78258", "#b99468")
+	rampElmBark = hexes("#251c28", "#3a2a30", "#523b36", "#6c4f3e", "#876748", "#a48357", "#c2a26c")
+	rampElmWood = hexes("#4a3036", "#6a4638", "#8a6040", "#a87b4c", "#c4975c", "#dcb474", "#eccd92")
 )
 
-// elmColor paints the Grand Orme: furrows of bark and grain running along
-// the fallen trunk, growth rings on the stump.
-func elmColor(t int, fx, fy, clump, r float64, px, py int) color.RGBA {
-	p := pt{(fx + 0.5) / tile, (fy + 0.5) / tile}
-	along, across, half := trunkAt(p)
+// elmPlace is a pixel's place in the Grand Orme: how far along the trunk (or
+// around the stump), how far from its axis (or its heart), its half-width.
+func elmPlace(px, py int) (along, across, half float64, stump bool) {
+	p := pt{(float64(px) + 0.5) / tile, (float64(py) + 0.5) / tile}
+	if d := dist(p, cityC); d < stumpR+2 {
+		return math.Atan2(p.y-cityC.y, p.x-cityC.x) * d, d, stumpR, true
+	}
+	along, across, half = trunkAt(p)
+	return along, across, half, false
+}
+
+// stumpEdge rounds the stump off against the square paving around it: the
+// paving shows past its rim, and its bark fills the notches between tiles.
+func stumpEdge(tileAt func(x, y int) int, own, px, py int) (int, bool) {
+	const rim = stumpR + 0.2
+	p := pt{(float64(px) + 0.5) / tile, (float64(py) + 0.5) / tile}
 	d := dist(p, cityC)
-	stump := d < stumpR+2
+	switch {
+	case d > stumpR+2:
+		return 0, false
+	case own == tRuinFloor && d < rim:
+		k := (d - 0.8) / d // the tile a little nearer the heart
+		in := tileAt(int(cityC.x+(p.x-cityC.x)*k), int(cityC.y+(p.y-cityC.y)*k))
+		return in, in == tBark
+	case (own == tBark || own == tHollow) && d > rim:
+		return tRuinFloor, true
+	}
+	return 0, false
+}
+
+// barkPixel draws the walls of the elm: a rounded top furrowed along the
+// grain, and below it a face, bark outside and split wood inside.
+func barkPixel(g *groundMap, look, px, py int) rgba {
+	const face = 11
+	along, across, half, stump := elmPlace(px, py)
+	fx, fy := float64(px), float64(py)
+	foot := g.run(px, py, 0, 1, face+1)
+	top := g.run(px, py, 0, -1, 3)
+	furrow := vnoise(across*6+100, along*0.7+100, 41, 0)
+	if foot < face {
+		if foot < 1 {
+			return rampElmBark[0]
+		}
+		v := 0.5 - 0.035*float64(face-foot) + 0.35*(furrow-0.5)
+		if g.at(px, py+foot+1) == tHollow {
+			// The inside of the wall: pale wood, split along the grain.
+			return band(rampElmWood, v)
+		}
+		// Moss climbs from the foot of the wall.
+		if look != lookWinter && float64(foot) < 7*fbm(fx, 0, 9, 46, 2)-1.5 {
+			return band(looks3[look].moss, 0.1+0.4*furrow)
+		}
+		return band(rampElmBark, v)
+	}
+	if top < 1 {
+		return rampElmBark[1]
+	}
+	if look == lookWinter && fbm(fx, fy, 13, 47, 2) > 0.42 {
+		return band(looks3[look].grass, 0.55+0.3*furrow)
+	}
+	if look != lookWinter && fbm(fx, fy, 16, 42, 2) > 0.6 {
+		return band(looks3[look].moss, 0.12+0.6*furrow)
+	}
+	v := 0.42 + 0.7*(furrow-0.5)
+	if furrow < 0.3 {
+		v -= 0.12 // deep furrows
+	}
+	switch {
+	case foot == face:
+		v = 0.9 // the lip above the face
+	case top < 3:
+		v += 0.22
+	case !stump && across < 0:
+		v += 0.12 * math.Min(1, -across/half) // the north side faces the light
+	}
+	return band(rampElmBark, v)
+}
+
+// hollowPixel draws the wood underfoot: long grain in the trunk, growth
+// rings on the stump.
+func hollowPixel(px, py int, dark float64) rgba {
+	along, across, half, stump := elmPlace(px, py)
 	if stump {
-		// Around the stump: "across" is the ring, "along" the way around it.
-		across, half = d, stumpR
-		along = math.Atan2(p.y-cityC.y, p.x-cityC.x) * d
-	}
-	if t == tBark {
-		furrow := vnoise(across*5+100, along*0.8+100, 41, 0)
-		v := 0.2 + 0.5*furrow + 0.2*(clump-0.5)
-		rim := 1 - math.Min(1, math.Abs(half-math.Abs(across))/1.4) // the outside catches the light
-		if !stump && across > 0 {
-			rim *= 0.2 // its south side is in shade
+		wobble := 0.5 * vnoise(along/2+50, across, 43, 0)
+		n := across*2.2 + wobble
+		v := 0.86 - 0.05*across - dark
+		if ring := math.Mod(n, 1); ring < 0.26 {
+			v -= 0.2
 		}
-		c := shade(rampElmBark, v+0.25*rim, px, py)
-		if fbm(fx, fy, 14, 42, 2) > 0.6 && r < 0.7 {
-			c = shade(rampMoss, v, px, py)
+		// Cracks run out from the heart.
+		a := along / math.Max(across, 0.1) * 7 / (2 * math.Pi)
+		if off := math.Abs(a-math.Round(a)) * across; off < 0.05 && across > 1.2 && hashF(int(math.Round(a)), 0, 48) < 0.6 {
+			v -= 0.4
 		}
-		return c
+		return band(rampElmWood, v)
 	}
-	if stump {
-		wobble := 0.35 * vnoise(along/2+50, across, 43, 0)
-		ring := math.Mod(across*2.6+wobble, 1)
-		v := 0.75 - 0.05*across
-		if ring < 0.3 {
-			v -= 0.28
-		}
-		return shade(rampElmWood, v, px, py)
-	}
-	grain := vnoise(across*6+100, along*0.5+100, 44, 0)
+	grain := vnoise(across*5+100, along*0.45+100, 44, 0)
 	depth := math.Abs(across) / half // darker by the walls
-	c := shade(rampElmWood, 0.35+0.55*grain-0.35*depth*depth, px, py)
-	if fbm(fx, fy, 18, 45, 2) > 0.62 && r < 0.65 {
-		c = shade(rampMoss, grain, px, py)
+	v := 0.62 + 0.35*(grain-0.5) - 0.22*depth*depth - dark
+	if line := vnoise(across*9+30, along*0.3+60, 49, 0); line < 0.2 {
+		v -= 0.16
 	}
-	return c
+	return band(rampElmWood, v)
 }

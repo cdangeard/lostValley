@@ -53,24 +53,55 @@ export function nodeMature(n: NodeInfo, content: Content): boolean {
 }
 
 /**
- * Frames of sprites/trees.png (48 × 64, trunk foot at TREE_FOOT): the big,
- * shaded trees drawn for the last two stages of oaks and firs. Grown trees
- * come in a few shapes, picked by the node's id.
+ * Kinds of sprites/trees.png (see art.ts): the big trees drawn for the last
+ * two stages of oaks and firs. Grown trees come in a few shapes, picked by
+ * the node's id.
  */
 export const TREE_FRAMES: Record<string, { young: number; grown: number[] }> = {
-  arbre: { young: 3, grown: [0, 1, 2] },
-  sapin: { young: 6, grown: [4, 5] },
+  arbre: { young: 5, grown: [0, 1, 3, 4] },
+  sapin: { young: 9, grown: [6, 7, 8] },
 };
-export const TREE_FOOT = { x: 24, y: 60, w: 48, h: 64 };
 
-/** The trees.png frame for a node, or undefined when it is drawn small. */
+const BLOSSOM = 2;
+
+/** Other pictures of the same thing in things.png, so no two rocks need look alike. */
+const VARIANTS: Record<number, number[]> = {
+  2: [2, 83, 84], // rock
+  3: [3, 85], // rubble
+  4: [4, 86, 87], // tall grass
+  1: [1, 88], // stump
+  79: [79, 89, 90], // meadow flowers
+  77: [77, 91], // mushrooms
+  69: [69, 92], // reeds
+  75: [75, 93], // berry bush
+};
+
+/** The things.png frame for a node drawn small, or undefined for an unknown kind. */
+export function thingFrame(n: NodeInfo & { id: number }): number | undefined {
+  const f = natureFrame(n);
+  if (f === undefined) return undefined;
+  const v = VARIANTS[f];
+  return v ? v[Math.abs(n.id) % v.length] : f;
+}
+
+const STIFF = new Set(['rocher']);
+/** Whether the wind moves a node. */
+export function sways(n: NodeInfo): boolean {
+  return !STIFF.has(n.kind) && !n.depleted;
+}
+
+/** The kind of tree (a column of trees.png) for a node, or undefined when it is drawn small. */
 export function treeFrame(n: NodeInfo & { id: number }): number | undefined {
   const t = TREE_FRAMES[n.kind];
   const f = NATURE_FRAMES[n.kind];
   if (!t || !f || n.depleted) return undefined;
   const last = f.stages.length - 1;
   const stage = Math.max(0, Math.min(n.stage, last));
-  if (stage === last) return t.grown[Math.abs(n.id) % t.grown.length];
+  if (stage === last) {
+    // One oak in thirteen is of the kind that blossoms pink in spring.
+    if (n.kind === 'arbre' && Math.abs(n.id) % 13 === 0) return BLOSSOM;
+    return t.grown[Math.abs(n.id) % t.grown.length];
+  }
   if (stage === last - 1) return t.young;
   return undefined;
 }
@@ -80,17 +111,17 @@ export function shadowSize(n: NodeInfo & { id: number }): [w: number, h: number]
   const big = treeFrame(n);
   if (big !== undefined) {
     const young = big === TREE_FRAMES[n.kind].young;
-    if (n.kind === 'sapin') return young ? [22, 7] : [34, 11];
-    return young ? [28, 9] : [44, 14];
+    if (n.kind === 'sapin') return young ? [20, 7] : [30, 10];
+    return young ? [22, 7] : [36, 12];
   }
-  if (n.depleted) return n.kind === 'arbre' || n.kind === 'sapin' ? [14, 5] : null;
+  if (n.depleted) return n.kind === 'arbre' || n.kind === 'sapin' ? [18, 7] : null;
   const f = NATURE_FRAMES[n.kind];
   const grown = !!f && n.stage >= f.stages.length - 1;
   switch (n.kind) {
     case 'rocher':
-      return grown ? [18, 6] : n.stage === 1 ? [12, 4] : null;
+      return grown ? [22, 8] : n.stage === 1 ? [12, 4] : null;
     case 'buisson-baies':
-      return n.stage >= 1 ? [18, 6] : null;
+      return n.stage >= 1 ? [22, 8] : null;
     default:
       return null;
   }
