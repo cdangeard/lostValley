@@ -9,42 +9,56 @@
   <body>
     <div id="game"></div>
     <div id="hud">
-      <div id="vitals" class="panel">
-        <div id="energy"></div>
-        <div id="level"></div>
+      <div id="gauche">
+        <div id="vitals" class="panel">
+          <div id="level"></div>
+          <div id="energy"></div>
+        </div>
         <div id="status">Connexion…</div>
+        <div id="gains" aria-live="polite"></div>
       </div>
-      <div id="clock" class="panel"></div>
-      <div id="inventory" class="panel"></div>
-      <div id="toast" class="panel"></div>
-      <div id="turn" class="panel"></div>
+      <div id="droite">
+        <div id="clock" class="panel"></div>
+        <button id="ouvrir-carnet" class="panel" type="button" title="Carnet (Tab)" aria-expanded="false">
+          <span class="livre"></span><span class="nom">Carnet</span><span class="badge"></span>
+        </button>
+      </div>
+      <div id="toast" class="panel" role="status"></div>
       <div id="fiche" class="panel"></div>
-      <div id="build" class="panel"></div>
-      <div id="chest" class="panel"></div>
-      <div id="cook" class="panel"></div>
+      <div id="chest" class="panel cote"></div>
+      <div id="cook" class="panel cote"></div>
       <div id="talents" class="panel"></div>
-      <div id="village" class="panel"></div>
-      <div id="dialogue" class="panel"></div>
-      <div id="keys" class="panel">
-        <div class="title">Commandes</div>
-        <dl>
-          <dt><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> ou <kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd></dt>
-          <dd>Une pression : se tourner sur place. Maintenir : marcher.</dd>
-          <dt><kbd>E</kbd> ou <kbd>Espace</kbd></dt><dd>Utiliser l'objet en main sur la case visée (maintenir pour répéter).</dd>
-          <dt><kbd>E</kbd> + direction</dt><dd>Avancer en travaillant : agir sur la case devant, avancer, recommencer.</dd>
-          <dt>Clic</dt><dd>Sur une case voisine : s'y tourner et agir. Plus loin : y marcher.</dd>
-          <dt><kbd>1</kbd>…<kbd>9</kbd> · molette</dt><dd>Choisir l'objet en main.</dd>
-          <dt><kbd>Maj</kbd> + <kbd>1</kbd>…<kbd>5</kbd></dt><dd>Invoquer la créature d'une carte (une seule à la fois) ; encore : la rappeler.</dd>
-          <dt><kbd>X</kbd></dt><dd>Attendre un pas (au pas, en combat).</dd>
-          <dt><kbd>B</kbd> · <kbd>T</kbd> · <kbd>R</kbd></dt><dd>Construire · Talents · Villageois.</dd>
-          <dt><kbd>H</kbd> · <kbd>Échap</kbd></dt><dd>Afficher cette aide · fermer les fenêtres.</dd>
-        </dl>
-        <div class="note">Face à quelqu'un : <kbd>E</kbd> pour parler. Une bête sauvage : sa fiche dit les étapes pour l'apprivoiser (nourrir, marcher avec elle, la faire boire…), puis <kbd>E</kbd> la capture dans une carte. Invoquée, elle imite certains de tes gestes ; menée à son abri, <kbd>E</kbd> l'y installe. Le lit : dormir et sauvegarder. La marmite : cuisiner.</div>
+      <div id="carnet" class="panel cote">
+        <div id="onglets" role="tablist"></div>
+        <div id="sac" class="page" data-page-of="sac"></div>
+        <div id="build" class="page" data-page-of="construire"></div>
+        <div id="village" class="page" data-page-of="villageois"></div>
+        <div id="keys" class="page" data-page-of="aide">
+          <dl>
+            <dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches</dt><dd>Marcher. Une pression brève : se tourner.</dd>
+            <dt><kbd>E</kbd> ou <kbd>Espace</kbd></dt><dd>Agir sur la case devant toi, ou parler.</dd>
+            <dt><kbd>E</kbd> + direction</dt><dd>Avancer en travaillant.</dd>
+            <dt>Clic</dt><dd>Marcher jusque-là, ou agir si c’est à côté.</dd>
+            <dt><kbd>1</kbd>…<kbd>9</kbd>, molette</dt><dd>Choisir l’objet en main.</dd>
+            <dt><kbd>Maj</kbd> + <kbd>1</kbd>…<kbd>5</kbd></dt><dd>Appeler ou rappeler une créature.</dd>
+            <dt><kbd>X</kbd></dt><dd>En combat : attendre un pas.</dd>
+            <dt><kbd>Tab</kbd></dt><dd>Ouvrir le carnet. <kbd>Échap</kbd> le ferme.</dd>
+          </dl>
+          <div class="title">Bon à savoir</div>
+          <ul>
+            <li>Le <b>lit</b> fait passer la nuit et sauvegarde.</li>
+            <li>Si tu tombes, le <b>sac</b> est perdu. Le <b>coffre</b>, lui, est à l’abri.</li>
+            <li>Près d’une bête, sa <b>fiche</b> dit comment l’apprivoiser.</li>
+          </ul>
+          <button type="button" id="revoir-guide" class="entry">Revoir les premiers pas</button>
+        </div>
       </div>
+      <div id="dialogue" class="panel"></div>
       <div id="bottom">
+        <div id="guide"></div>
+        <div id="turn"></div>
         <div id="hint"></div>
         <div id="barres"><div id="cartes"></div><div id="hotbar"></div></div>
-        <div id="help"><kbd>H</kbd> aide</div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

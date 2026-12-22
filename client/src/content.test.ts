@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../assets/data/contenu.json';
-import { buildHotbar, buildState, costLabel, type Content } from './content';
+import { buildHotbar, buildState, costLabel, itemNote, type Content } from './content';
 
 const content = raw as Content;
 
@@ -21,6 +21,19 @@ describe('buildHotbar', () => {
   it('adds food after seeds', () => {
     const bar = buildHotbar(['houe'], { navet: 2, 'graine-ble': 1, bois: 3 }, content);
     expect(bar.map((s) => s.kind)).toEqual(['tool', 'seed', 'food']);
+  });
+});
+
+describe('itemNote', () => {
+  it('says what an item is for', () => {
+    expect(itemNote('graine-navet', content)).toContain('À semer');
+    expect(itemNote('navet', content)).toContain('Se mange');
+    expect(itemNote('bois', content)).toBe('Sert à construire.');
+  });
+
+  it('has something to say about every seed, food and dish', () => {
+    const items = [...Object.values(content.cultures).map((c) => c.graine), ...Object.keys(content.nourriture), ...Object.keys(content.cuisine ?? {})];
+    for (const item of items) expect(itemNote(item, content), item).not.toBe('');
   });
 });
 

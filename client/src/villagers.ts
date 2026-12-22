@@ -1,4 +1,4 @@
-import { costLabel, itemLabel, type Content } from './content';
+import { itemLabel, type Content } from './content';
 import type { BondView, Mood, Stage } from './net/protocol';
 
 /** "♥♥♥♡♡♡♡♡" : full hearts, then empty ones up to the current cap. */
@@ -44,11 +44,6 @@ export function nextStep(b: BondView, content: Content, partnerElsewhere: boolea
   if (partnerElsewhere) return '';
   if (b.hearts >= r.coeursRomance) return `Offre-lui un ${itemLabel(r.bouquet, content).toLowerCase()} pour déclarer ta flamme.`;
   return '';
-}
-
-export function recipeLabel(item: string, content: Content): string {
-  const recipe = content.romance?.recettes[item];
-  return recipe ? costLabel(recipe, content) : '';
 }
 
 export function canCraft(item: string, bag: Record<string, number>, content: Content): boolean {

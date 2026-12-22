@@ -196,7 +196,7 @@ export function tamingCard(v: CreatureView, ctx: TamingContext): TamingCard | nu
     const inHand = wanted.find((d) => d.inHand);
     const inBag = wanted.find((d) => d.have > 0);
     if (inHand) hint = `E : lui donner ${inHand.label.toLowerCase()}.`;
-    else if (inBag) hint = `Prends ${inBag.label.toLowerCase()} en main (touches 1 à 9), puis E.`;
+    else if (inBag) hint = `Prends ${inBag.label.toLowerCase()} en main, puis E.`;
     else hint = `Il te faut de quoi la nourrir : ${list(wanted.map((d) => d.label.toLowerCase()))}.`;
   } else if (current?.type === 'marcher') {
     const need = v.walkNeed ?? current.cases ?? 0;

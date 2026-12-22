@@ -1,5 +1,6 @@
 import { iconHtml } from './icons';
 import { itemLabel, type Content } from './content';
+import { esc, headHtml, needHtml } from './html';
 import { recipeBook, type RecipeLine } from './cooking';
 
 /**
@@ -15,8 +16,10 @@ export class CookPanel {
   constructor(
     private readonly content: Content,
     private readonly onCook: (dish: string) => void,
+    private readonly onClose: () => void,
   ) {
     this.panel.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement).closest('[data-close]')) return this.onClose();
       const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-dish]');
       if (el && !el.hasAttribute('disabled')) this.onCook(el.dataset.dish!);
     });
@@ -49,16 +52,15 @@ export class CookPanel {
 
   private render(): void {
     this.lines = recipeBook(this.content, this.bag);
-    const title = `<div class="title">Marmite · clique un plat pour le cuisiner</div>`;
+    const title = headHtml('Marmite');
     const today = this.meal
-      ? `<div class="today">${iconHtml(this.meal, 20)}<span>Plat du jour : <b>${esc(itemLabel(this.meal, this.content))}</b>, son bonus dure jusqu’au matin.</span></div>`
-      : `<div class="today empty">Rien mangé aujourd’hui. Un seul plat fait effet à la fois : le dernier mangé.</div>`;
+      ? `<div class="today">${iconHtml(this.meal, 20)}<span>Mangé aujourd’hui : <b>${esc(itemLabel(this.meal, this.content))}</b></span></div>`
+      : `<div class="today empty">Le dernier plat mangé donne son bonus jusqu’au matin.</div>`;
     const rows = this.lines.map((l, i) => {
       const needs = l.ingredients
         .map((g) => {
-          const short = g.have < g.need ? ' short' : '';
-          const label = l.secret && g.have === 0 && !this.known(g.item) ? '?' : esc(g.label);
-          return `<span class="need${short}">${iconHtml(g.item, 16)}${g.need} ${label}<small>${g.have}/${g.need}</small></span>`;
+          const label = l.secret && g.have === 0 && !this.known(g.item) ? '?' : g.label;
+          return needHtml(label === '?' ? '' : iconHtml(g.item, 18), label, g.have, g.need);
         })
         .join('');
       const icon = l.secret ? '<span class="secret">?</span>' : iconHtml(l.dish, 28);
@@ -77,8 +79,4 @@ export class CookPanel {
   private known(item: string): boolean {
     return !Object.values(this.content.cultures).some((c) => c.sauvage && c.recolte === item);
   }
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

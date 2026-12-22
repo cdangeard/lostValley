@@ -42,14 +42,17 @@ Sans `-db`, le serveur tourne en mémoire et prévient que rien ne sera gardé.
 Commandes : flèches, ZQSD ou WASD pour se déplacer (une pression brève tourne le personnage sur
 place, maintenir fait marcher) ; E maintenu avec une direction fait avancer en travaillant (agir sur
 la case devant, avancer, recommencer) ; un clic sur une case voisine s'y tourne et agit, plus loin il
-y marche ; H affiche l'aide. 1 à 9, la molette ou un clic pour choisir
-un outil, des graines ou de la nourriture ; Espace ou E pour l'utiliser sur la case en face. Face à
-une culture mûre, E récolte quel que soit l'objet en main ; face au lit, E va dormir ; face au
-coffre, E l'ouvre. B ouvre le menu de construction (1 à 9 pour choisir, E pour poser, Échap pour
-fermer). Au pas, X passe son tour. T ouvre la Constellation des Racines. Face à une créature, E avec
-sa nourriture en main la nourrit ; face à une de tes créatures, E avec autre chose lui dit de te suivre
-ou de rester à la maison. Face à un villageois, E lui parle (ou lui offre l'objet en main s'il vient du
-sac) ; « Offrir… » dans la bulle choisit un cadeau dans le sac. R ouvre la liste des villageois.
+y marche. 1 à 9, la molette ou un clic choisissent l'objet en main ; Espace ou E l'utilise sur la case
+en face (l'action s'affiche au-dessus de la barre, et on peut aussi la presser). Face à une culture
+mûre, E récolte quel que soit l'objet en main ; face au lit, E va dormir ; face au coffre, E l'ouvre ;
+face à un villageois, E lui parle (ou lui offre l'objet en main s'il vient du sac). Au pas, X passe son
+tour. Maj + 1 à 5 appelle ou rappelle une créature.
+
+Tous les menus sont dans le **carnet** (Tab, ou le bouton en haut à droite), une page par onglet :
+sac (I), construire (B), talents (T), villageois (R) et aide (H). Échap le ferme. La **barre** a
+neuf cases : les outils, puis les derniers objets utiles. Un objet garde sa touche tant qu'il en
+reste ; un clic dans le sac le prend en main. Au doigt : toucher une case pour y marcher, une case
+voisine ou l'action affichée pour agir.
 
 ## Déployer (Docker Compose, Coolify)
 
