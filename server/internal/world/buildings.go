@@ -151,9 +151,10 @@ func (d *Domain) claimString() string {
 }
 
 // Earlier valleys sit in the top-left corner of the current map: the first
-// one was 48 × 32, the wider one 96 × 64 (before the Bois des Brumes). A
+// one was 48 × 32, the wider one 96 × 64, then 96 × 104 with the first Bois des
+// Brumes. Only the farm's corner still looks as it did (see genassets). A
 // claim saved on one of them is copied row by row.
-var legacySizes = [][2]int{{48, 32}, {96, 64}}
+var legacySizes = [][2]int{{48, 32}, {96, 64}, {96, 104}}
 
 func (d *Domain) restoreClaim(s string) {
 	for _, l := range legacySizes {

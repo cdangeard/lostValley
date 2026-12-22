@@ -130,33 +130,6 @@ func mix(a, b color.RGBA, t float64) color.RGBA {
 	return color.RGBA{k(a.R, b.R), k(a.G, b.G), k(a.B, b.B), 255}
 }
 
-// riverLine is a polyline marker along the river's middle, from the north
-// edge to the south one, for things that float down it.
-func riverLine(id int) tiledObject {
-	var pts []tiledPt
-	lastX := -1.0
-	for y := 0; y < fullH; y++ {
-		sum, n := 0, 0
-		for x := 0; x < fullW; x++ {
-			if riverTiles[[2]int{x, y}] {
-				sum += x
-				n++
-			}
-		}
-		if n == 0 {
-			continue // the pond: the line goes straight across
-		}
-		cx := (float64(sum)/float64(n) + 0.5) * tile
-		if y%2 == 0 || y == fullH-1 || math.Abs(cx-lastX) > 1 {
-			pts = append(pts, tiledPt{X: cx, Y: (float64(y) + 0.5) * tile})
-			lastX = cx
-		}
-	}
-	pts[0].Y = 0
-	pts[len(pts)-1].Y = fullH * tile
-	return tiledObject{ID: id, Name: "riviere", Type: "riviere", Visible: true, Polyline: pts}
-}
-
 // ---------- water ----------
 
 // drawWaterTexture draws a seamless 64 × 64 water texture: long streaks

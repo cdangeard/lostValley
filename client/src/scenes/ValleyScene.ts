@@ -4,6 +4,7 @@ import { LocalClock, cropStage, darkness } from '../clock';
 import { ConstellationPanel } from '../constellationPanel';
 import type { Content } from '../content';
 import { DISMANTLE, Hud } from '../hud';
+import { Menu, type Page } from '../menu';
 import { VillagePanel } from '../villagePanel';
 import { CookPanel } from '../cookPanel';
 import { Connection, playerId, serverUrl } from '../net/Connection';
@@ -46,6 +47,7 @@ import {
 import { Life, type Bits } from '../life';
 import { Sky, ambient, type Light } from '../sky';
 import { Scenery } from '../scenery';
+import { Places } from '../places';
 import { MistLayer, mistFromMap, mistSight } from '../mist';
 import type { Constellation } from '../talents';
 import { stepsOf, submitBelow, tamable, tamingCard, type TamingContext } from '../taming';
@@ -57,6 +59,7 @@ const LAYER_MARKERS = 'reperes';
 const MARKER_BED = 'lit';
 const MARKER_CHEST = 'coffre';
 const MARKER_STELE = 'stele';
+const MARKER_PLACE = 'lieu';
 const LANTERN = 'lanterne-des-brumes';
 
 // Frames of sprites/things.png (see art.ts; wild plants in nature.ts).
@@ -191,6 +194,7 @@ interface PlotSprite {
 export class ValleyScene extends Phaser.Scene {
   private conn!: Connection;
   private hud!: Hud;
+  private menu!: Menu;
   private talents!: ConstellationPanel;
   private village!: VillagePanel;
   private cook!: CookPanel;
@@ -218,6 +222,7 @@ export class ValleyScene extends Phaser.Scene {
   private turn: TurnView = { engaged: false, ready: false, tick: 0 };
   private chestTile: [number, number] | null = null;
   private bedTile: [number, number] | null = null;
+  private places = new Places([]);
   private steles = new Set<string>(); // "x,y" of the old standing stones
   private resourceAt = new Map<string, number>(); // "x,y" → resource id
   private welcomed = false; // past the first state: new resources are seedlings coming up
@@ -280,6 +285,17 @@ export class ValleyScene extends Phaser.Scene {
       this.thing(tx, ty, F_STELE).setDepth(ty * TILE + TILE / 2);
       this.scenery.shadow(tx * TILE + TILE / 2 + 2, ty * TILE + TILE - 2, 14, 5);
     }
+    this.places = new Places(
+      markers
+        .filter((m) => m.name === MARKER_PLACE)
+        .map((m) => ({
+          name: String((m.properties as { name: string; value: unknown }[] | undefined)?.find((p) => p.name === 'nom')?.value ?? ''),
+          x: (m.x ?? 0) / TILE,
+          y: (m.y ?? 0) / TILE,
+          w: (m.width ?? 0) / TILE,
+          h: (m.height ?? 0) / TILE,
+        })),
+    );
     this.claimLayer = this.add.graphics().setDepth(0.6).setVisible(false);
     this.ghost = this.add.graphics().setDepth(1e6 + 1);
 
@@ -333,10 +349,12 @@ export class ValleyScene extends Phaser.Scene {
         });
       }
     }
-    k(K.H).on('down', () => this.hud.toggleKeys());
-    k(K.B).on('down', () => !this.talents.open && this.toggleBuild());
-    k(K.T).on('down', () => this.toggleTalents());
-    k(K.R).on('down', () => this.toggleVillage());
+    k(K.I).on('down', () => this.openPage('sac'));
+    k(K.B).on('down', () => this.openPage('construire'));
+    k(K.T).on('down', () => this.openPage('talents'));
+    k(K.R).on('down', () => this.openPage('villageois'));
+    k(K.H).on('down', () => this.openPage('aide'));
+    k(K.TAB).on('down', () => this.openPage(this.menu.page ?? this.menu.lastPage));
     for (const key of this.keys.use) {
       key.on('down', () => {
         if (this.village.talking) {
@@ -386,16 +404,22 @@ export class ValleyScene extends Phaser.Scene {
 
     this.hud = new Hud(
       this.cache.json.get('contenu') as Content,
-      (i) => this.pick(i),
-      (kind) => this.pickBuilding(kind),
-      (op, item) => this.conn.send({ t: 'chest_move', seq: 0, op, item, count: 0 }),
-      (slot, op) => this.conn.send({ t: 'card', seq: 0, slot, op }),
+      {
+        pick: (i) => this.pick(i),
+        pickBuilding: (kind) => this.pickBuilding(kind),
+        chest: (op, item) => this.conn.send({ t: 'chest_move', seq: 0, op, item, count: 0 }),
+        card: (slot, op) => this.conn.send({ t: 'card', seq: 0, slot, op }),
+        use: () => (this.useAt = this.time.now),
+        cancel: () => this.closePanels(),
+      },
     );
+    this.menu = new Menu((page) => (page ? this.openPage(page) : this.closePanels()));
+    this.fitZoom();
     this.talents = new ConstellationPanel(
       this.cache.json.get('constellation') as Constellation,
       (node) => this.conn.send({ t: 'talent', seq: 0, node, op: 'prendre' }),
       (node) => this.conn.send({ t: 'talent', seq: 0, node, op: 'retirer' }),
-      () => this.toggleTalents(),
+      () => this.closePanels(),
     );
     this.village = new VillagePanel(
       this.content,
@@ -408,7 +432,11 @@ export class ValleyScene extends Phaser.Scene {
         this.lastGift = '';
       },
     );
-    this.cook = new CookPanel(this.content, (dish) => this.conn.send({ t: 'cook', seq: 0, dish }));
+    this.cook = new CookPanel(
+      this.content,
+      (dish) => this.conn.send({ t: 'cook', seq: 0, dish }),
+      () => this.closePanels(),
+    );
     this.conn = new Connection({
       url: serverUrl(),
       playerId: playerId(),
@@ -470,6 +498,8 @@ export class ValleyScene extends Phaser.Scene {
       if (!sent) this.pacer.reset();
       else {
         this.lastSent = a.kind;
+        if (a.kind === 'move') this.hud.did('marcher');
+        if (a.kind === 'use') this.hud.did('agir');
         // A key took over from a click, or the click's action went out: the route is done.
         if (!fromRoute && (a.kind === 'move' || a.kind === 'face')) this.route = null;
         if (fromRoute && a.kind !== 'move' && a.kind !== 'face') this.route = null;
@@ -616,7 +646,7 @@ export class ValleyScene extends Phaser.Scene {
   /** A click on the map: act on a neighbouring tile, or walk to a farther one. */
   private clickTile(x: number, y: number): void {
     const me = this.players.get(this.me);
-    if (!me || this.talents.open || this.village.talking || this.building || this.dirs.holding) return;
+    if (!me || this.talents.open || this.village.talking || this.dirs.holding) return;
     this.hud.showChest(false);
     this.cook.show(false);
     // From where the player is shown, which may be a step ahead of the server.
@@ -624,7 +654,8 @@ export class ValleyScene extends Phaser.Scene {
     if (from.x === x && from.y === y) return;
     const dir = dirTo(from.x, from.y, x, y);
     if (dir) {
-      this.route = { steps: [], face: dir, act: true, goal: [x, y] };
+      // While placing a building, a click next door only turns there: E or the hint places it.
+      this.route = { steps: [], face: dir, act: !this.building, goal: [x, y] };
       return;
     }
     const path = findPath(from.x, from.y, x, y, (tx, ty) => this.walkable(tx, ty), 4000);
@@ -790,15 +821,27 @@ export class ValleyScene extends Phaser.Scene {
 
   // ---------- build mode ----------
 
-  private toggleBuild(): void {
-    if (this.hud.buildOpen) {
-      this.closePanels();
-      return;
+  /** Opens a page of the notebook, or closes it when it is the one showing. */
+  private openPage(page: Page): void {
+    const open = page !== this.menu.page;
+    this.closePanels();
+    if (!open) return;
+    this.hud.did('carnet');
+    this.menu.show(page);
+    if (page === 'sac') this.hud.showBag(true);
+    if (page === 'construire') {
+      this.hud.setBuilt(this.builtKinds());
+      this.hud.showBuild(true, '');
+      this.claimLayer.setVisible(true);
     }
-    this.hud.showChest(false);
-    this.hud.setBuilt(this.builtKinds());
-    this.hud.showBuild(true, this.building);
-    this.claimLayer.setVisible(true);
+    if (page === 'talents') {
+      this.talents.show(true);
+      this.pacer.reset();
+    }
+    if (page === 'villageois') {
+      this.village.setWorkshop(this.builtKinds().has('atelier'));
+      this.village.show(true);
+    }
   }
 
   private pickBuilding(kind: string | undefined): void {
@@ -811,33 +854,23 @@ export class ValleyScene extends Phaser.Scene {
     this.building = this.building === kind ? '' : kind;
     this.hud.showBuild(true, this.building);
     this.claimLayer.setVisible(true);
-  }
-
-  private toggleTalents(): void {
-    const open = !this.talents.open;
-    this.closePanels();
-    this.talents.show(open);
-    if (open) this.pacer.reset();
-  }
-
-  private toggleVillage(): void {
-    const open = !this.village.open;
-    this.closePanels();
-    if (open) {
-      this.village.setWorkshop(this.builtKinds().has('atelier'));
-      this.village.toggle();
+    // On a phone the notebook hides the ground to build on: it steps aside.
+    if (this.building && window.matchMedia('(max-width: 720px)').matches) {
+      this.menu.show(null);
+      this.hud.showBuild(false);
     }
   }
 
   private closePanels(): void {
     this.talents?.show(false);
-    this.village?.hide();
+    this.menu.show(null);
+    this.hud.showBag(false);
+    this.village?.show(false);
     this.village?.close();
     this.building = '';
     this.hud.showBuild(false, '');
     this.hud.showChest(false);
     this.cook?.show(false);
-    this.hud.toggleKeys(false);
     this.claimLayer.setVisible(false);
     this.ghost.clear();
   }
@@ -917,21 +950,25 @@ export class ValleyScene extends Phaser.Scene {
   private pick(index: number): void {
     const slot = this.hud.hotbarSlots[index];
     if (!slot) return;
+    if (this.selected && slot.item !== this.selected) this.hud.did('choisir');
     this.selected = slot.item;
     this.hud.select(slot.item);
   }
 
   private cycle(step: number): void {
     const slots = this.hud.hotbarSlots;
-    if (slots.length === 0) return;
-    const i = slots.findIndex((s) => s.item === this.selected);
-    this.pick((i + step + slots.length) % slots.length);
+    const from = slots.findIndex((s) => s?.item === this.selected);
+    // The next slot that holds something.
+    for (let n = 1; n <= slots.length; n++) {
+      const i = (from + step * n + slots.length * 2) % slots.length;
+      if (slots[i]) return this.pick(i);
+    }
   }
 
   /** Keep a valid selection when the bag changes (e.g. the last seed sown). */
   private keepSelection(): void {
     const slots = this.hud.hotbarSlots;
-    if (!slots.some((s) => s.item === this.selected) && slots.length > 0) this.pick(0);
+    if (!slots.some((s) => s?.item === this.selected) && slots.length > 0) this.pick(0);
   }
 
   // ---------- server messages ----------
@@ -1014,7 +1051,7 @@ export class ValleyScene extends Phaser.Scene {
         break;
       case 'notice':
         if (msg.code === 'workshop') {
-          if (!this.hud.buildOpen) this.toggleBuild();
+          if (!this.hud.buildOpen) this.openPage('construire');
           break;
         }
         if (msg.code === 'cooking') {
@@ -1126,6 +1163,7 @@ export class ValleyScene extends Phaser.Scene {
   private setProgress(p: { level: number; xp: number; levelXp: number; nextXp: number; points: number; talents: string[] } | undefined): void {
     if (!p) return;
     this.hud.setProgress(p);
+    this.menu.setBadge('talents', p.points);
     this.talents.setProgress(p);
   }
 
@@ -1410,7 +1448,7 @@ export class ValleyScene extends Phaser.Scene {
 
   private updateTamingCard(): void {
     const c = this.cardCreature();
-    this.hud.setTamingCard(c ? tamingCard(c.view, this.tamingContext()) : null);
+    this.hud.setTamingCard(c ? tamingCard(c.view, this.tamingContext()) : null, !!c && c === this.facedCreature());
   }
 
   /** The creature of that kind the player is taming, the faced one first. */
@@ -1733,6 +1771,10 @@ export class ValleyScene extends Phaser.Scene {
       g.setAlpha(Math.min(1, 0.15 + dark * 1.1 + pulse * 0.15));
     }
     const me = this.players.get(this.me)?.sprite;
+    if (me) {
+      const place = this.places.enter(Math.floor(me.x / TILE), Math.floor(me.y / TILE), time);
+      if (place) this.hud.say(place, 3000);
+    }
     if (!this.mist || !me) return;
     const r = mistSight(this.content, this.meal);
     if (this.mist.field.explore(Math.floor(me.x / TILE), Math.floor(me.y / TILE), r)) this.mist.invalidate();
@@ -1911,10 +1953,10 @@ export class ValleyScene extends Phaser.Scene {
     const base = this.pending ?? me.view;
     const tx = base.x + DIR_STEP[facing][0];
     const ty = base.y + DIR_STEP[facing][1];
-    if (this.building === DISMANTLE) this.hint = { verb: 'Démonter', tone: 'blocked' };
+    if (this.building === DISMANTLE) this.hint = { verb: 'Démonter', tone: 'work' };
     else if (this.building) this.hint = { verb: `Poser : ${this.content.batiments[this.building]?.nom ?? this.building}`, tone: 'work' };
     else this.hint = describeTarget(this.tileInfo(tx, ty), this.selected, this.tools, this.content);
-    this.hud.setHint(this.hint.verb, this.hint.tone);
+    this.hud.setHint(this.hint.verb, this.hint.tone, !!this.building);
 
     // A route's goal: a small marker where the click asked to go.
     if (this.route) {
@@ -1998,10 +2040,11 @@ export class ValleyScene extends Phaser.Scene {
     }
   }
 
-  /** Show roughly 22 × 14 tiles whatever the window size, in whole zoom steps. */
+  /** Show roughly 22 × 14 tiles, in whole zoom steps; fewer on a phone, where a tile must fit a finger. */
   private fitZoom(): void {
     const { width, height } = this.scale.gameSize;
-    const zoom = Math.max(1, Math.floor(Math.min(width / (22 * TILE), height / (14 * TILE))));
+    const zoom = Math.max(2, Math.floor(Math.min(width / (22 * TILE), height / (14 * TILE))));
     this.cameras.main.setZoom(zoom);
+    this.hud?.setScale(zoom);
   }
 }

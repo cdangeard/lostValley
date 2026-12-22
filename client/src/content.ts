@@ -85,6 +85,11 @@ export interface HotbarSlot {
   kind: 'tool' | 'seed' | 'dish' | 'food' | 'treat';
 }
 
+/** What the bag holds that can be taken in hand: seeds, dishes, food, creature treats. */
+export function usableItems(bag: Record<string, number>, content: Content): HotbarSlot[] {
+  return buildHotbar([], bag, content);
+}
+
 /** Tools first (in the order the player carries them), then seeds, dishes, food, then what only creatures eat. */
 export function buildHotbar(tools: string[], bag: Record<string, number>, content: Content): HotbarSlot[] {
   const slots: HotbarSlot[] = tools.map((t) => ({ item: t, label: content.outils[t]?.nom ?? t, kind: 'tool' }));
@@ -131,4 +136,20 @@ export type BuildState = 'ok' | 'locked' | 'poor';
 export function buildState(def: BuildingDef, bag: Record<string, number>, built: Set<string>): BuildState {
   if (def.requiert && !built.has(def.requiert)) return 'locked';
   return Object.entries(def.cout).every(([item, n]) => (bag[item] ?? 0) >= n) ? 'ok' : 'poor';
+}
+
+/** What an item is for, in a short sentence. */
+export function itemNote(item: string, content: Content): string {
+  const dish = content.cuisine?.[item];
+  if (dish) return dish.description ?? '';
+  const crop = Object.values(content.cultures).find((c) => c.graine === item);
+  if (crop) return `À semer sur une terre labourée. Mûrit en ${crop.jours} jours.`;
+  const notes: string[] = [];
+  const heal = content.nourriture?.[item] ?? 0;
+  if (heal > 0) notes.push(`Se mange : +${heal} ${heal > 1 ? 'cœurs' : 'cœur'}.`);
+  const fans = Object.values(content.creatures ?? {}).filter((c) => c.apprivoisement?.regime?.[item]);
+  if (fans.length) notes.push(`Nourrit : ${fans.map((c) => c.nom.toLowerCase()).join(', ')}.`);
+  if (Object.values(content.batiments).some((b) => b.cout[item])) notes.push('Sert à construire.');
+  if (Object.values(content.cuisine ?? {}).some((d) => d.ingredients[item])) notes.push('Sert à cuisiner.');
+  return notes.join(' ');
 }

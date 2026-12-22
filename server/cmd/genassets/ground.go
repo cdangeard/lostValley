@@ -122,6 +122,10 @@ func readGround(m tiledMap) *groundMap {
 	for py := 0; py < g.h; py++ {
 		for px := 0; px < g.w; px++ {
 			own := tileAt(px/tile, py/tile)
+			if t, ok := stumpEdge(tileAt, own, px, py); ok {
+				g.ter[py*g.w+px] = int8(t)
+				continue
+			}
 			if rigid(own) {
 				g.ter[py*g.w+px] = int8(own)
 				continue
@@ -188,9 +192,9 @@ func groundPixel(g *groundMap, pal *palette, terrain image.Image, look, px, py i
 
 	// Shade cast by what stands north of this pixel.
 	shade := 0.0
-	if t != tCliff && t != tRuinWall && t != tWater {
+	if t != tCliff && t != tRuinWall && t != tBark && t != tWater {
 		for k := 1; k <= 7; k++ {
-			if u := g.at(px, py-k); u == tCliff || u == tRuinWall {
+			if u := g.at(px, py-k); u == tCliff || u == tRuinWall || u == tBark {
 				shade = 0.34 - 0.02*float64(k)
 				break
 			}
@@ -254,6 +258,10 @@ func groundPixel(g *groundMap, pal *palette, terrain image.Image, look, px, py i
 			return pal.marsh[0], 255
 		}
 		return soft(pal.marsh)
+	case tBark:
+		return barkPixel(g, look, px, py), 255
+	case tHollow:
+		return hollowPixel(px, py, shade), 255
 	case tCliff:
 		return cliffPixel(g, pal, px, py), 255
 	case tRuinWall:
@@ -271,7 +279,7 @@ func groundPixel(g *groundMap, pal *palette, terrain image.Image, look, px, py i
 // shore, the sandy bottom seen through the shallows, then clear.
 func waterPixel(g *groundMap, look, px, py int) (rgba, uint8) {
 	for k := 1; k <= 7; k++ { // the shade of a bridge or a cliff
-		if u := g.at(px, py-k); u == tBridge || u == tCliff || u == tRuinWall {
+		if u := g.at(px, py-k); u == tBridge || u == tCliff || u == tRuinWall || u == tBark {
 			return hex("#142a4c"), []uint8{150, 140, 120, 100, 80, 56, 32}[k-1]
 		}
 	}

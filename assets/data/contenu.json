@@ -197,7 +197,7 @@
     }
   },
   "lisiere": {
-    "population": 7,
+    "population": 9,
     "especes": ["rongeur-racine", "ronceau", "scarabee-galet"]
   },
   "faune": [

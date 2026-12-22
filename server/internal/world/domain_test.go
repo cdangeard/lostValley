@@ -407,9 +407,9 @@ func TestValleyMapLoads(t *testing.T) {
 	if !seen[m.WakeSpot()] {
 		t.Fatal("the bed cannot be reached from the spawn")
 	}
-	// The wider valley and the Bois des Brumes: every old stone can be
-	// read, and every biome has ground for its plants.
-	if m.Width != 96 || m.Height != 104 || len(m.Steles) < 7 {
+	// Every old stone, one per landmark, can be read, and every biome has
+	// ground for its plants.
+	if m.Width != 128 || m.Height != 112 || len(m.Steles) < 10 {
 		t.Fatalf("map %d × %d with %d steles", m.Width, m.Height, len(m.Steles))
 	}
 	for at, text := range m.Steles {
@@ -431,7 +431,7 @@ func TestValleyMapLoads(t *testing.T) {
 	if misty < 1500 {
 		t.Errorf("only %d reachable tiles in the mist", misty)
 	}
-	if heart := (Point{54, 88}); m.Mist(heart) || m.Steles[heart] == "" {
+	if heart := (Point{56, 95}); m.Mist(heart) || m.Steles[heart] == "" {
 		t.Error("the Cœur des Brumes should be a clear glade with its stele")
 	}
 	for kind, def := range d.content.Nature {

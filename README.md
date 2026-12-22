@@ -42,14 +42,17 @@ Sans `-db`, le serveur tourne en mémoire et prévient que rien ne sera gardé.
 Commandes : flèches, ZQSD ou WASD pour se déplacer (une pression brève tourne le personnage sur
 place, maintenir fait marcher) ; E maintenu avec une direction fait avancer en travaillant (agir sur
 la case devant, avancer, recommencer) ; un clic sur une case voisine s'y tourne et agit, plus loin il
-y marche ; H affiche l'aide. 1 à 9, la molette ou un clic pour choisir
-un outil, des graines ou de la nourriture ; Espace ou E pour l'utiliser sur la case en face. Face à
-une culture mûre, E récolte quel que soit l'objet en main ; face au lit, E va dormir ; face au
-coffre, E l'ouvre. B ouvre le menu de construction (1 à 9 pour choisir, E pour poser, Échap pour
-fermer). Au pas, X passe son tour. T ouvre la Constellation des Racines. Face à une créature, E avec
-sa nourriture en main la nourrit ; face à une de tes créatures, E avec autre chose lui dit de te suivre
-ou de rester à la maison. Face à un villageois, E lui parle (ou lui offre l'objet en main s'il vient du
-sac) ; « Offrir… » dans la bulle choisit un cadeau dans le sac. R ouvre la liste des villageois.
+y marche. 1 à 9, la molette ou un clic choisissent l'objet en main ; Espace ou E l'utilise sur la case
+en face (l'action s'affiche au-dessus de la barre, et on peut aussi la presser). Face à une culture
+mûre, E récolte quel que soit l'objet en main ; face au lit, E va dormir ; face au coffre, E l'ouvre ;
+face à un villageois, E lui parle (ou lui offre l'objet en main s'il vient du sac). Au pas, X passe son
+tour. Maj + 1 à 5 appelle ou rappelle une créature.
+
+Tous les menus sont dans le **carnet** (Tab, ou le bouton en haut à droite), une page par onglet :
+sac (I), construire (B), talents (T), villageois (R) et aide (H). Échap le ferme. La **barre** a
+neuf cases : les outils, puis les derniers objets utiles. Un objet garde sa touche tant qu'il en
+reste ; un clic dans le sac le prend en main. Au doigt : toucher une case pour y marcher, une case
+voisine ou l'action affichée pour agir.
 
 ## Déployer (Docker Compose, Coolify)
 
@@ -227,7 +230,7 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
 | `server/internal/game` | Boucle d'une instance de domaine, diffusion des événements, sauvegardes |
 | `server/internal/transport` | Connexions WebSocket, poignée de main `hello` |
 | `server/internal/protocol` | Messages JSON (miroir TypeScript dans `client/src/net/protocol.ts`) |
-| `server/cmd/genassets` | Dessine tout l'art du jeu (décor, saisons, personnages, créatures) et génère la première carte |
+| `server/cmd/genassets` | Dessine tout l'art du jeu (décor, saisons, personnages, créatures) et génère la carte de la vallée |
 | `client/` | Client Phaser 3 + TypeScript (Vite) ; HUD en HTML/CSS par-dessus le canvas |
 | `assets/` | Cartes Tiled, images et données de jeu, lues **à la fois** par Phaser et par Go |
 
@@ -237,6 +240,14 @@ cd ../server && go run ./cmd/lostvalley -static ../client/dist
   `ack` avant l'action suivante. Il n'affiche que ce que le serveur confirme.
 - **Le temps passe hors ligne.** L'horloge de la vallée avance même sans joueur (plus lentement),
   et les ressources repoussent selon l'heure réelle (arbre 3 min, rocher 5 min, herbes 90 s).
+- **Une vallée qu'on reconnaît de loin.** La carte (128 × 112 cases) est dessinée par
+  `server/cmd/genassets/valley.go` d'après les légendes du jeu : le Grand Orme couché, tronc creux
+  qui enjambe la rivière et mène à Orme-Creux, la cité en anneaux autour de sa souche ; la Spirale
+  des Fées ; le Lac du Croissant ; le Dragon Endormi ; l'Étang des Saules et ses pontons ; le Verger
+  Oublié ; le Bois des Brumes. Les chemins forment des boucles. Les repères `lieu` (propriété `nom`)
+  donnent le nom annoncé au joueur qui y entre. Le coin de la ferme (27 × 32 cases) ne change
+  jamais, pour garder les parties sauvegardées ; hors de la ferme, un bâtiment sauvegardé qui n'a
+  plus sa place est rendu en matériaux dans le coffre.
 - **Une carte, deux lecteurs.** La carte est un export JSON de [Tiled](https://www.mapeditor.org/).
   Calques attendus : `sol` (tuiles, propriétés booléennes `bloquant`, `cultivable`, `eau` et
   `lisiere`, d'où viennent les créatures), `ressources` (objets de type `arbre`, `rocher` ou
