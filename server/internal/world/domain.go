@@ -514,12 +514,7 @@ func (d *Domain) goToBed(p *Player, now time.Time) Result {
 
 func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Result {
 	cost := d.content.Tools[tool].Energy
-	spend := func() []Event {
-		if !d.chance(p.mod(ModSaveEnergy)) {
-			p.Energy -= cost
-		}
-		return []Event{d.statsEvent(p)}
-	}
+	spend := func() []Event { return d.spendEnergy(p, cost) }
 	// Refilling the can is free; everything else needs the energy for it.
 	if tool == "arrosoir" && d.Map.Water(front) {
 		p.Water = d.canSize(p)
@@ -530,14 +525,14 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 	plot := d.plots[front]
 	if r != nil && r.Depleted && r.def.Stump && tool == "pioche" {
 		// Digging out a stump with the pickaxe clears the land for good.
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		return Result{OK: true, Events: append(spend(), d.uproot(p, r)...)}
 	}
 	if r != nil && r.canClear(tool) {
 		// A seedling, a young tree or a bare bush comes out whole.
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		return Result{OK: true, Events: append(spend(), d.clearNode(p, r, tool)...)}
@@ -546,7 +541,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		if !r.Mature() || r.def.Tool != tool {
 			return Result{Reason: ReasonWrongTool}
 		}
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		d.did(strikeAction(tool), front, "")
@@ -554,7 +549,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 	}
 	if r != nil && r.Mature() && r.def.Tool == tool {
 		// Something low that can be walked over, like mushrooms cut with the scythe.
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		d.did(strikeAction(tool), front, "")
@@ -566,7 +561,7 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		if !d.canTill(front) {
 			return Result{Reason: ReasonNothing}
 		}
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		np := &Plot{At: front, State: protocol.PlotTilled}
@@ -585,26 +580,45 @@ func (d *Domain) useTool(p *Player, tool string, front Point, now time.Time) Res
 		if p.Water <= 0 {
 			return Result{Reason: ReasonEmptyCan}
 		}
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		p.Water--
 		plot.Watered = true
 		d.did(MimicWater, front, "")
 		events := append(spend(), d.plotEvent(plot))
+		events = append(events, d.waterBeside(p, front)...)
 		return Result{OK: true, Events: append(events, d.gainXP(p, XPWater)...)}
 
 	case "faux":
 		if plot == nil || (plot.State != protocol.PlotWild && plot.State != protocol.PlotWithered) {
 			return Result{Reason: ReasonNothing}
 		}
-		if p.Energy < cost {
+		if !d.canSpend(p, cost) {
 			return Result{Reason: ReasonExhausted}
 		}
 		d.did(MimicMow, front, "")
 		return Result{OK: true, Events: append(spend(), d.mowPlot(p, plot)...)}
 	}
 	return Result{Reason: ReasonNothing}
+}
+
+// waterBeside is Pluie fine: the can may spill over the two plots beside.
+func (d *Domain) waterBeside(p *Player, at Point) []Event {
+	if !d.chance(p.mod(ModWideCan)) {
+		return nil
+	}
+	var events []Event
+	l, r := sideDirs(p.Facing)
+	for _, dir := range []string{l, r} {
+		plot := d.plots[at.Step(dir)]
+		if plot == nil || plot.Watered || (plot.State != protocol.PlotTilled && plot.State != protocol.PlotCrop) {
+			continue
+		}
+		plot.Watered = true
+		events = append(events, d.plotEvent(plot))
+	}
+	return events
 }
 
 func (d *Domain) canTill(at Point) bool {
@@ -637,11 +651,16 @@ func (d *Domain) harvest(p *Player, plot *Plot) []Event {
 	if sower := d.players[plot.Sower]; sower != nil && sower.mod(ModGreenThumb) > 0 {
 		amount *= 2 // grown the green-thumb way: twice as big
 	}
-	if d.chance(p.mod(ModYield)) {
-		amount++
+	wildGarden := p.mod(ModWildGarden) > 0
+	if wildGarden && def.Wild {
+		amount *= 2
+	}
+	plain := wildGarden && !def.Wild // Jardin sauvage: ordinary crops give their share and nothing else
+	if !plain {
+		amount += d.extra(p.mod(ModYield))
 	}
 	p.Bag[def.Harvest] += amount
-	if (def.SeedChance > 0 && d.rng.Float64() < def.SeedChance) || d.chance(p.mod(ModSeedBack)) {
+	if !plain && ((def.SeedChance > 0 && d.rng.Float64() < def.SeedChance) || d.chance(p.mod(ModSeedBack))) {
 		p.Bag[def.Seed]++
 	}
 	if def.Regrow > 0 {
@@ -660,7 +679,10 @@ func (d *Domain) mowYield(p *Player) []Event {
 	if len(m.Seeds) > 0 && d.rng.Float64() < m.SeedChance {
 		p.Bag[m.Seeds[d.rng.Intn(len(m.Seeds))]]++
 	}
-	if m.OblivionRate > 0 && d.rng.Float64() < m.OblivionRate {
+	if len(m.Seeds) > 0 && d.chance(p.mod(ModMowSeed)) {
+		p.Bag[m.Seeds[d.rng.Intn(len(m.Seeds))]]++
+	}
+	if m.OblivionRate > 0 && d.rng.Float64() < m.OblivionRate+float64(p.mod(ModMowOblivion))/100 {
 		p.Bag[OblivionSeed]++
 	}
 	return []Event{d.bagEvent(p)}
@@ -670,6 +692,9 @@ func (d *Domain) mowYield(p *Player) []Event {
 // the drop goes into the player's bag and the node starts regrowing.
 func (d *Domain) strike(p *Player, r *ResourceNode, now time.Time) []Event {
 	r.Hits--
+	if r.Hits > 0 && d.chance(p.mod(ModDoubleStrike)) {
+		r.Hits--
+	}
 	var events []Event
 	if r.Hits <= 0 {
 		def := r.def
@@ -680,15 +705,17 @@ func (d *Domain) strike(p *Player, r *ResourceNode, now time.Time) []Event {
 		} else {
 			r.Depleted = true
 			d.schedule(r, d.minutes)
+			d.quicken(p, r)
 		}
 		if def.Tool == "faux" && def.Item == "fibre" {
 			p.Bag["fibre"] += def.Amount - 1
 			events = append(events, d.mowYield(p)...) // fibre, and sometimes a seed
 		} else {
-			p.Bag[def.Item] += def.Amount
-			if d.chance(p.mod(ModMaterials)) {
-				p.Bag[def.Item]++
+			amount := def.Amount + d.extra(p.mod(ModMaterials))
+			if p.mod(ModForestPact) > 0 {
+				amount = max(1, amount-1)
 			}
+			p.Bag[def.Item] += amount
 			events = append(events, d.bagEvent(p))
 		}
 		events = append(events, d.gainXP(p, XPResource)...)

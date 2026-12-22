@@ -290,9 +290,9 @@ func (d *Domain) wildSpot(def *NatureDef, t Point) bool {
 // pick gathers a mature hand-picked plant (berries, mushrooms, flowers).
 func (d *Domain) pick(p *Player, r *ResourceNode) []Event {
 	def := r.def
-	amount := def.Amount
-	if d.chance(p.mod(ModMaterials)) {
-		amount++
+	amount := def.Amount + d.extra(p.mod(ModMaterials)) + d.extra(p.mod(ModPicking))
+	if p.mod(ModForestPact) > 0 {
+		amount *= 2
 	}
 	p.Bag[def.Item] += amount
 	events := []Event{d.bagEvent(p)}
@@ -301,9 +301,22 @@ func (d *Domain) pick(p *Player, r *ResourceNode) []Event {
 	} else {
 		r.Depleted, r.Hits = true, 0
 		d.schedule(r, d.minutes)
+		d.quicken(p, r)
 		events = append(events, Event{Msg: resourceMsg(r)})
 	}
 	return append(events, d.gainXP(p, XPResource)...)
+}
+
+// quicken shortens the wait of a node p just depleted, by their talents.
+func (d *Domain) quicken(p *Player, r *ResourceNode) {
+	if r.GrowAt <= 0 {
+		return
+	}
+	wait := (r.GrowAt - d.minutes) * float64(100-min(maxRegrowCut, p.mod(ModRegrow))) / 100
+	if r.def.Picked() && p.mod(ModForestPact) > 0 {
+		wait /= 2
+	}
+	r.GrowAt = d.minutes + wait
 }
 
 // clearNode pulls out a young or bare plant with a tool. A young tree or

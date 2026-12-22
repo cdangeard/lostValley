@@ -8,11 +8,11 @@ import type { Content } from './content';
 const UNSEEN = 0.86; // fog thickness where nobody has looked yet
 const SEEN = 0.45; // where the player has already been
 
-/** How far the player sees in the mist, with the dish of the day. */
-export function mistSight(content: Content, meal: string): number {
+/** How far the player sees in the mist, with the dish of the day and their talents (summed modifiers). */
+export function mistSight(content: Content, meal: string, talents: Record<string, number> = {}): number {
   const base = content.brume?.vue ?? 4;
   const bonus = (meal && content.cuisine?.[meal]?.bonus?.vueBrume) || 0;
-  return Math.max(1, base + bonus);
+  return Math.max(1, base + bonus * (talents.grandFestin ? 2 : 1) + (talents.vueBrume ?? 0));
 }
 
 /** Where the mist lies, and where the player has seen through it. */

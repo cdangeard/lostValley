@@ -83,6 +83,7 @@ func (d *Domain) morning(now time.Time, fainted bool) []Event {
 	events = append(events, d.dawn()...)
 	events = append(events, d.petsMorning()...)
 	events = append(events, d.villagersMorning()...)
+	events = append(events, d.mendFences()...)
 	for _, b := range d.sortedBuildings() {
 		if b.Kind == BuildingRack {
 			events = append(events, d.buildingEvent(b))
@@ -93,7 +94,7 @@ func (d *Domain) morning(now time.Time, fainted bool) []Event {
 		p.HP = d.maxHP(p)
 		switch {
 		case p.Online && fainted && !p.Sleeping:
-			p.Energy = d.content.Energy.AfterFaint
+			p.Energy = min(d.maxEnergy(p), d.content.Energy.AfterFaint+p.mod(ModLateRiser))
 			d.wakeAtHome(p)
 			events = append(events, Event{To: p.ID, Msg: protocol.Notice{T: protocol.TypeNotice, Code: protocol.NoticeFainted}})
 		default:
@@ -183,12 +184,19 @@ func (d *Domain) growPlots() {
 				}
 			case p.Watered || def.Wild:
 				p.Growth++
+				if s := d.sower(p); s != nil && p.Growth < def.Days && d.chance(s.mod(ModGrowth)) {
+					p.Growth++
+				}
 				p.Neglect = 0
 				if p.Growth >= def.Days {
 					p.Neglect = 0 // counts days spent ripe from now on
 				}
 			default:
-				if p.Neglect++; p.Neglect >= rules.DryDaysToWither {
+				dry := rules.DryDaysToWither
+				if s := d.sower(p); s != nil {
+					dry += s.mod(ModDryDays)
+				}
+				if p.Neglect++; p.Neglect >= dry {
 					p.State = protocol.PlotWithered
 					p.Neglect = 0
 				}

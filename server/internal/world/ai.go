@@ -107,6 +107,16 @@ func (d *Domain) sees(c *Creature, p *Player, r int) bool {
 	if !d.awake(p) {
 		return false
 	}
+	if s := p.mod(ModStealth); s > 0 {
+		r = max(min(r, 2), r-s)
+	}
+	if p.mod(ModMistChild) > 0 {
+		if d.Map.Mist(p.Pos) {
+			r = 1
+		} else {
+			r += 2
+		}
+	}
 	if s := d.content.Mist.CreatureSight; s > 0 && d.inMist(c.Pos, p.Pos) {
 		r = min(r, s) // the mist hides them from each other
 	}

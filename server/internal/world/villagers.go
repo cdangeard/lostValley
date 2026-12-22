@@ -273,7 +273,9 @@ func (d *Domain) talk(p *Player, v *Villager) []Event {
 	delta := 0
 	if b.Talked != day {
 		b.Talked = day
-		delta = d.addPoints(b, d.content.Romance.Talk)
+		if p.mod(ModOpenHand) == 0 {
+			delta = d.addPoints(b, d.warmer(p, d.content.Romance.Talk+p.mod(ModChat)))
+		}
 	}
 	// A heart scene the player has not seen yet comes first.
 	for _, n := range def.scenes {
@@ -283,6 +285,14 @@ func (d *Domain) talk(p *Player, v *Villager) []Event {
 		}
 	}
 	return []Event{dialogue(p.ID, v, protocol.MoodTalk, delta, d.dailyLine(v, b, day))}
+}
+
+// warmer adds p's friendship talents to points won; a bad gift stays as bad.
+func (d *Domain) warmer(p *Player, points int) int {
+	if points <= 0 {
+		return points
+	}
+	return points * (100 + p.mod(ModFriendship)) / 100
 }
 
 func seen(list []int, n int) bool {
@@ -354,10 +364,16 @@ func (d *Domain) gift(p *Player, v *Villager, item string) []Event {
 	if b.Gifted == day {
 		return say(protocol.MoodAlready, 0)
 	}
-	p.Bag[item]--
+	if !d.chance(p.mod(ModKeepGift)) {
+		p.Bag[item]--
+	}
 	b.Gifted = day
 	mood := d.taste(def, item)
-	delta := d.addPoints(b, r.Gift[mood])
+	points := d.warmer(p, r.Gift[mood])
+	if p.mod(ModOpenHand) > 0 {
+		points *= 2
+	}
+	delta := d.addPoints(b, points)
 	return append(say(mood, delta), d.bagEvent(p))
 }
 

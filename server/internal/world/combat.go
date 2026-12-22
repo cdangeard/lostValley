@@ -449,8 +449,11 @@ func (d *Domain) strikeWarned(c *Creature) []Event {
 
 // hurt takes health from a player; at zero they fall. Esquive may dodge it.
 func (d *Domain) hurt(p *Player, dmg int) []Event {
-	if d.chance(p.mod(ModDodge)) {
+	if d.chance(min(maxDodge, p.mod(ModDodge))) {
 		return []Event{{Msg: protocol.Hit{T: protocol.TypeHit, Target: protocol.HitPlayer, ID: p.ID, X: p.Pos.X, Y: p.Pos.Y, Dodged: true}}}
+	}
+	if dmg > 0 {
+		dmg = max(1, dmg-p.mod(ModArmor))
 	}
 	p.HP -= dmg
 	events := []Event{{Msg: protocol.Hit{T: protocol.TypeHit, Target: protocol.HitPlayer, ID: p.ID, X: p.Pos.X, Y: p.Pos.Y, Amount: dmg}}}
@@ -588,6 +591,15 @@ func (d *Domain) strikeCreature(p *Player, c *Creature, tool string, a *ToolAtta
 	if d.night() {
 		dmg += p.mod(ModNight)
 	}
+	if c.Prey == "" {
+		dmg += p.mod(ModAmbush)
+	}
+	if d.chance(p.mod(ModCrit)) {
+		dmg *= 2
+	}
+	if p.mod(ModGlassBlade) > 0 {
+		dmg *= 2
+	}
 	if p.mod(ModPackLeader) > 0 {
 		dmg = 0 // the pack does the biting
 	}
@@ -605,6 +617,10 @@ func (d *Domain) strikeCreature(p *Player, c *Creature, tool string, a *ToolAtta
 	if c.HP <= 0 {
 		events = append(events, d.loot(p, def)...)
 		events = append(events, d.gainXP(p, XPCreature)...)
+		if heal := min(p.mod(ModKillHeal), d.maxHP(p)-p.HP); heal > 0 {
+			p.HP += heal
+			events = append(events, d.statsEvent(p), d.playerEvent(p))
+		}
 		return append(events, d.removeCreature(c, protocol.GoneKilled))
 	}
 	events = append(events, d.afterHit(p, c, dmg)...)
@@ -637,6 +653,7 @@ func (d *Domain) loot(p *Player, def CreatureDef) []Event {
 		if d.rng.Float64() < n-float64(whole) {
 			whole++
 		}
+		whole += d.extra(p.mod(ModLoot))
 		p.Bag[item] += whole
 	}
 	return []Event{d.bagEvent(p)}
@@ -650,6 +667,10 @@ func (d *Domain) eatFood(p *Player, item string) ([]Event, string) {
 	}
 	if p.HP >= d.maxHP(p) {
 		return nil, ReasonFullHealth
+	}
+	heal += p.mod(ModMealHP)
+	if p.mod(ModFeast) > 0 {
+		heal = 1 // Grand festin: only real dishes feed you
 	}
 	p.Bag[item]--
 	p.HP = min(d.maxHP(p), p.HP+heal)

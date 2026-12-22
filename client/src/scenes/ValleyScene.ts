@@ -397,7 +397,7 @@ export class ValleyScene extends Phaser.Scene {
     this.fitZoom();
     this.talents = new ConstellationPanel(
       this.cache.json.get('constellation') as Constellation,
-      (node) => this.conn.send({ t: 'talent', seq: 0, node, op: 'prendre' }),
+      (nodes) => nodes.forEach((node) => this.conn.send({ t: 'talent', seq: 0, node, op: 'prendre' })),
       (node) => this.conn.send({ t: 'talent', seq: 0, node, op: 'retirer' }),
       () => this.closePanels(),
     );
@@ -1648,7 +1648,7 @@ export class ValleyScene extends Phaser.Scene {
       if (place) this.hud.say(place, 3000);
     }
     if (!this.mist || !me) return;
-    const r = mistSight(this.content, this.meal);
+    const r = mistSight(this.content, this.meal, this.talents.mods);
     if (this.mist.field.explore(Math.floor(me.x / TILE), Math.floor(me.y / TILE), r)) this.mist.invalidate();
     this.mist.update(delta, me.x, me.y, r);
   }
@@ -1657,7 +1657,7 @@ export class ValleyScene extends Phaser.Scene {
   private hiddenByMist(x: number, y: number): boolean {
     const me = this.players.get(this.me)?.sprite;
     if (!this.mist || !me) return false;
-    const r = mistSight(this.content, this.meal);
+    const r = mistSight(this.content, this.meal, this.talents.mods);
     return !this.mist.field.visible(x, y, Math.floor(me.x / TILE), Math.floor(me.y / TILE), r);
   }
 
